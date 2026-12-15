@@ -467,12 +467,13 @@ def build_cross_topic_recap_response(mem_ctx: Dict[str, Any], customer_company: 
     comp_tok = mem_ctx.get("compressed_tokens", 0)
 
     lines: List[str] = [
-        f"已为您基于 **L2 多话题状态栈** 完成本次 **{turns_total} 轮长对话** 的无串台结构化复盘（原始上下文约 {raw_tok} tokens，滚动压缩后仅 {comp_tok} tokens，节省 **{comp_pct}%**）："
+        f"已为您整理好本次 **{turns_total} 轮沟通** 的全部核心结论与待办清单，按不同业务事项分类汇总如下，方便您直接转发团队留档："
     ]
+    summary_items = []
     metrics = [
-        {"label": "对话总轮次 / 话题线程", "value": f"{turns_total} 轮 · {len(order)} 条独立话题栈", "tone": "info"},
-        {"label": "滚动记忆压缩率", "value": f"省 {comp_pct}% Token ({raw_tok}→{comp_tok})", "tone": "success"},
-        {"label": "跨轮话题回溯防串台", "value": f"{sum(1 for t in (snap.get('transitions') or []) if t.get('type') == 'TOPIC_RETURN')} 次精准唤醒旧话题", "tone": "warning"},
+        {"label": "沟通总轮次", "value": f"共 {turns_total} 轮深度咨询", "tone": "info"},
+        {"label": "涉及业务主题", "value": f"{len(order)} 项独立事项（互不混淆）", "tone": "info"},
+        {"label": "服务归档状态", "value": "已同步至专属服务档案", "tone": "success"},
     ]
 
     for idx, tid in enumerate(order, 1):
@@ -480,21 +481,21 @@ def build_cross_topic_recap_response(mem_ctx: Dict[str, Any], customer_company: 
         if not th:
             continue
         tnums = th.get("turn_numbers") or []
-        span_lbl = f"T{tnums[0]}~T{tnums[-1]}" if len(tnums) > 1 else (f"T{tnums[0]}" if tnums else "")
+        span_lbl = f"第 {tnums[0]}~{tnums[-1]} 轮" if len(tnums) > 1 else (f"第 {tnums[0]} 轮" if tnums else "")
         slots = []
         if th.get("models"):
-            slots.append("机型 " + "/".join(th["models"][:2]))
+            slots.append("涉及型号：" + "、".join(th["models"][:2]))
         if th.get("orders"):
-            slots.append("订单 " + "/".join(th["orders"][:2]))
+            slots.append("关联订单：" + "、".join(th["orders"][:2]))
         if th.get("faults"):
-            slots.append("故障 " + "/".join(th["faults"][:2]))
+            slots.append("故障代码：" + "、".join(th["faults"][:2]))
         if th.get("spares"):
-            slots.append("备件 " + "/".join(th["spares"][:2]))
-        slot_str = " · ".join(slots) if slots else "制度/合规核验"
-        resumed_str = f"（已跨轮精准回溯 {th.get('resumed_count', 0)} 次）" if th.get("resumed_count", 0) else ""
-        lines.append(f"{idx}. **【{th.get('title')} · {span_lbl}】**{resumed_str}：{slot_str}")
+            slots.append("原厂备件：" + "、".join(th["spares"][:2]))
+        slot_str = "；".join(slots) if slots else "制度标准与合规说明核验"
+        lines.append(f"{idx}. **【{th.get('title')} · {span_lbl}】**：{slot_str}")
+        summary_items.append({"title": th.get("title"), "span": span_lbl, "detail": slot_str})
 
-    lines.append("• **行动闭环**：已为您将最前面变频器在保单（ORD-2026-08914）的备件发运工单与各条话题纪要归档，随时可一键转人工主管跟进。")
+    lines.append("• **后续跟进建议**：您前面确认的在保订单（ORD-2026-08914）备机发运工单已进入苏州仓出库队列，如需人工补充电子报价单或现场视频支持，随时告知我即可。")
 
     return {
         "mode": "fde",
@@ -505,10 +506,11 @@ def build_cross_topic_recap_response(mem_ctx: Dict[str, Any], customer_company: 
         "answer": "\n".join(lines),
         "rich_card": {
             "type": "session_recap",
-            "badge": "三层长对话记忆引擎 · 多话题状态栈无串台复盘",
-            "title": f"{customer_company or '企业客户'} · {turns_total} 轮跨话题全局复盘（{len(order)} 条独立线程）",
+            "badge": "本次沟通纪要与待办清单",
+            "title": f"{customer_company or '尊贵客户'} · {turns_total} 轮专属咨询总结",
+            "summary_items": summary_items,
             "metrics": metrics,
-            "note": "所有话题状态均已持久化至 PostgreSQL conversation_memory，切换或回溯旧话题零串台。",
+            "note": "以上纪要已自动按业务主题分栏归档，随时可向我追问其中任意一项的后续进展。",
         },
         "citations": [
             {

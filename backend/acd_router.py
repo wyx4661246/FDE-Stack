@@ -135,9 +135,9 @@ def evaluate_sentiment_and_acd(
         "latency_ms": ms,
         "confidence": 0.99,
         "answer": (
-            f"非常抱歉给贵司产线与交付带来困扰！我已立即暂停 AI 自动应答，并将本会话升级为 **P0 最高优先级**，"
-            f"通过 ACD 技能组直连 **{acd['skill_group']} · {acd['assignee_name']}（{acd['assignee_title']}）**{backup_tag}。\n"
-            f"• 您的订单上下文与诉求摘要已同步至主管工作台（无需您重复说明），承诺 **{acd['sla_target']}** 直接介入处理！"
+            f"非常抱歉给贵司产线运行与交付进度带来了困扰！我已将您的诉求升级为 **P0 最高优先级**，并立刻为您直连 **{acd['skill_group']} · {acd['assignee_name']}（{acd['assignee_title']}）**{backup_tag}。\n"
+            f"• 您的订单档案、故障现象与刚才的沟通要点已同步至主管工作台，**接入后无需您重复说明任何细节**；\n"
+            f"• 服务承诺：**{acd['sla_target']}** 直接电话联系您，优先协商应急备机发运与现场处置方案，请保持电话畅通。"
         ),
         "rich_card": {
             "type": "acd_escalation",
@@ -295,23 +295,29 @@ def evaluate_high_risk_action(
         "latency_ms": ms,
         "confidence": 0.99,
         "answer": (
-            f"已核验订单 **{order['order_no']}（{order['company']} · {order['product_model']} × {order['qty']}）** 归属与质保状态（有效期至 {order['warranty_until']}）。\n"
-            f"由于该指令涉及 **ERP 高危写操作（{'取消退款 ' + order['total_amount'] if is_cancel else '苏州仓免费先行备机发运'}）**，"
-            f"系统按交易安全规范严禁 AI 静默扣减库存/退款，已为您签发唯一幂等确认单（`{action_token}`），请核对下方卡片后点击 **「确认执行」**（支持防连点重放锁）。"
+            f"已为您核对订单 **{order['order_no']}（{order['company']} · {order['product_model']} × {order['qty']} 台）** 的归属与质保信息，该笔订单质保有效期至 **{order['warranty_until']}**。\n"
+            f"• 本次办理事项：**{'取消订单并原路退款 ' + order['total_amount'] if is_cancel else '苏州仓顺丰次晨达 · 24 个月在保免费先行发运备机'}**\n"
+            f"• 费用说明：**{'全额原路退回至原付款账户（预计 1~3 个工作日到账）' if is_cancel else '¥0（质保期内免押金、免运费先行寄出，旧件待新机装妥后顺丰到付寄回即可）'}**\n"
+            "• 为保障您的订单与库存安全，请核对下方服务申请单信息无误后，点击 **「确认提交申请」** 即可立即安排出库。"
         ),
         "rich_card": {
             "type": "action_confirm",
-            "badge": "高危写操作二次确认 · 幂等事务锁",
+            "badge": "服务办理确认单",
             "title": action_title,
             "action_token": action_token,
             "action_type": action_type,
+            "company": order["company"],
+            "order_no": order["order_no"],
+            "product_model": order["product_model"],
+            "qty": order["qty"],
+            "warranty_until": order["warranty_until"],
             "metrics": [
-                {"label": "校验订单与机型", "value": f"{order['order_no']} · {order['product_model']}", "tone": "info"},
-                {"label": "涉资 / 费用判定", "value": amount_disp, "tone": "warning" if is_cancel else "success"},
-                {"label": "租户归属核验", "value": f"通过（{order['company'][:8]}）", "tone": "success"},
-                {"label": "幂等防重令牌", "value": action_token, "tone": "neutral"},
+                {"label": "关联订单与设备", "value": f"{order['order_no']} · {order['product_model']}", "tone": "info"},
+                {"label": "费用明细", "value": amount_disp, "tone": "warning" if is_cancel else "success"},
+                {"label": "申请企业核验", "value": f"已核实（{order['company']}）", "tone": "success"},
+                {"label": "发运时效", "value": "苏州仓当日出库 · 顺丰次晨达" if not is_cancel else "1~3 个工作日原路退回", "tone": "neutral"},
             ],
-            "note": "Human-in-the-Loop 风控：二次确认后原子落库并建 P0 工单，重复点击自动幂等拦截（0 重复发货/退款）。",
+            "note": "确认提交后系统将立即生成专属售后工单并同步物流单号至您的订单中心。",
         },
         "citations": [
             {"doc_code": "DOC-SLA-2026-09", "title": "2026 全国三仓先行备机与高危写操作交易安全规范", "location": "Human-in-the-Loop Action Gate", "status": "ACTIVE", "acl_level": "L1"}

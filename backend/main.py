@@ -881,9 +881,9 @@ async def post_customer_message(conv_id: str, req: MessageReq):
                 INSERT INTO messages(
                     conversation_id, sender_type, sender_name, content, is_internal_note,
                     rag_mode, latency_ms, confidence, created_at
-                ) VALUES (?, 'system', '人机防抢答静默锁', ?, 0, 'fde', 1.2, 1.0, ?)
+                ) VALUES (?, 'system', '专属客服提醒', ?, 0, 'fde', 1.2, 1.0, ?)
                 """,
-                (conv_id, f"消息已实时同步给专属人工坐席（{conv.get('assignee_name') or '值班工程师'}），为防止人机抢答冲突，AI 当前保持静默等待工程师回复。", ts_h),
+                (conv_id, f"您的消息已实时送达专属顾问（{conv.get('assignee_name') or '值班工程师'}），请稍候片刻，工程师正在为您查看并回复。", ts_h),
             )
         await ws_hub.broadcast_agents({"event": "new_message", "conversation_id": conv_id, "from": "system"})
         await ws_hub.broadcast_customer(conv_id, {"event": "new_message", "conversation_id": conv_id})

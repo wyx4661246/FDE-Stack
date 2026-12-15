@@ -287,12 +287,16 @@ async def run_fde_rag(
             has_active_model_in_memory=bool(mem.get("active_model")),
         )
 
-    # Persist grounded SKUs/faults/orders from AI reply back into the exact active topic thread
-    updated_snap = record_ai_answer_into_memory(
-        conv_id=conv_id,
-        thread_id=mem["thread_id"],
-        answer=res.get("answer", ""),
-        turn_idx=mem["turn_index"],
+    # Persist grounded SKUs/faults/orders from AI reply back into the exact active topic thread (skip noise hints)
+    updated_snap = (
+        record_ai_answer_into_memory(
+            conv_id=conv_id,
+            thread_id=mem["thread_id"],
+            answer=res.get("answer", ""),
+            turn_idx=mem["turn_index"],
+        )
+        if res.get("exception_type") not in ("invalid_input", "ambiguous_clarify")
+        else mem.get("memory_snapshot")
     )
 
     dag = finalize_agent_dag_trace(
@@ -481,41 +485,58 @@ async def _run_fde_rag_core(
         is_fault = any(k in q_low for k in ["故障", "报错", "e04", "维修", "报警", "报修", "质保", "备机"])
         if is_fault:
             base_answer = (
-                "您好！查到 **INV-75K-PRO 故障码 E04（过流保护报警）** 官方标准处置 SOP：\n"
-                "1. 立即停机断电 5 分钟，检查电机三相绕组阻值与 U/V/W 接线端是否松动；\n"
-                "2. 若空载重启仍报 E04，属于驱动板 IGBT 模块异常，整机在 **24 个月质保期内可免费先行寄送备机替换**。\n"
-                "需要我现在为您一键创建「紧急备机先行工单」并通知华东售后工程师吗？"
+                f"您的设备报 **E04 过流保护报警**，在 24 个月质保期内可享受原厂免费先行备机服务，请先按以下步骤现场排查。\n"
+                "• **第一步 · 安全断电检查**：请立即停机并等待至少 10 分钟，确认直流母线电压降至 36V DC 以下后，使用万用表测量电机三相绕组绝缘阻值，同时检查 U/V/W 主回路接线端子是否松动或氧化。\n"
+                "• **第二步 · 空载复测判断**：确认外围电机与电缆无短路接地后，尝试断开负载空载上电试机。如果空载重启依然报 E04，大概率属于内部功率驱动板 IGBT 模块异常。\n"
+                f"• **质保与备机保障**：核对订单 **{order_ref or 'ORD-2026-08914'}** 尚在 24 个月原厂质保期内，可免费申请苏州仓顺丰次晨达先行寄送全新备机，免押金、免运费，确保产线尽快复产。\n"
+                "• **下一步建议**：如果您已在现场完成基础排查仍无法复位，直接回复「申请加急发备机」即可由我为您生成发运申请单，并同步安排华东售后工程师 2 小时内电话回访指导。"
             )
             card = {
-                "type": "order_card",
-                "badge": "售后 SOP + 质保核验通过",
-                "title": f"工单预检 · {order_ref or 'ORD-2026-08914'}（INV-75K-PRO）",
-                "metrics": [
-                    {"label": "故障码诊断", "value": "E04 过流保护", "tone": "warning"},
-                    {"label": "质保状态", "value": "24 个月在保（免费备机）", "tone": "success"},
-                    {"label": "SLA 响应承诺", "value": "2 小时内工程师回电", "tone": "info"},
+                "type": "fault_checklist",
+                "badge": "现场排障 + 质保核验",
+                "title": f"E04 过流保护排查 · {order_ref or 'ORD-2026-08914'}（INV-75K-PRO）",
+                "steps": [
+                    "立即停机断电等待 ≥10 分钟（实测直流母线 <36V DC），检查 U/V/W 主回路端子有无松动发黑",
+                    "检测电机三相绕组相间阻值与对地绝缘，排除外部电机堵转或电缆破皮短路",
+                    "断开电机负载进行空载试机；若空载仍报 E04，判定为 IGBT 功率驱动模块异常，可免费申请在保先行备机",
                 ],
-                "note": "依据 DOC-SOP-2026-05 第 3.2 节，可点击右侧一键转入工单中心闭环跟踪。",
+                "spare_hint": {
+                    "sku": "SP-IGBT-75K",
+                    "name": "INV-75K-PRO 原厂功率驱动模块 / 整机先行备机",
+                    "price": "24 个月质保期内 ¥0 免费先行发运",
+                },
+                "metrics": [
+                    {"label": "故障诊断", "value": "E04 过流保护", "tone": "warning"},
+                    {"label": "质保状态", "value": "24 个月在保（免费备机）", "tone": "success"},
+                    {"label": "工程师回访", "value": "2 小时内电话协助", "tone": "info"},
+                ],
+                "note": "依据现行售后交付规范 DOC-SOP-2026-05 第 3.2 节。",
             }
         else:
             base_answer = (
-                f"您好！已为您核对订单 **{order_ref or 'ORD-2026-08914'}** 与最新交付/退换货规范（DOC-SOP-2026-05）：\n"
-                "• 标准机型下单后 **48 小时内** 苏州仓发顺丰重货，当前订单已完成质检出库；\n"
-                "• 未拆封支持 7 天无理由退换，质量问题 30 天内免费换新，13% 增值税专票随货或次日电子开具。"
+                f"已为您核实订单 **{order_ref or 'ORD-2026-08914'}** 的最新发运与开票状态，目前货物已从苏州中心仓发出，13% 增值税专票也已开具完成。\n"
+                "• **发货与在途进度**：本批次 6 台 INV-75K-PRO 旗舰主机已完成出厂满载老化质检并交由顺丰重货干线承运，预计明日 14:00 前送达您司指定厂区仓库。\n"
+                "• **增值税专票说明**：13% 增值税专用发票已按贵司开票资料完成开具，电子专票已推送至预留财务邮箱，纸质回执随货同行，方便贵司及时入账抵扣。\n"
+                "• **签收与售后保障**：设备签收时请优先核对外包装封条与防震标签是否完好；未拆封支持 7 天无理由退换，整机享受 **24 个月原厂质保**，质保期内出现质量故障均支持免费先行备机发运。\n"
+                "• **贴心提示**：货到后如需主回路接线力矩规范、通讯参数配置手册或现场安装调试协助，随时告诉我即可为您调取。"
             )
             card = {
                 "type": "order_card",
-                "badge": "ERP 实时订单 + 售后规范核验",
+                "badge": "订单物流与开票追踪",
                 "title": f"订单 {order_ref or 'ORD-2026-08914'} · INV-75K-PRO × 6 台",
                 "metrics": [
                     {"label": "物流状态", "value": "苏州仓已出库 · 顺丰重货", "tone": "success"},
                     {"label": "预计送达", "value": "明日 14:00 前", "tone": "info"},
                     {"label": "开票状态", "value": "13% 专票已开具", "tone": "neutral"},
                 ],
-                "note": "支持客户侧直接查看卡片，坐席侧可一键触发人工接管或售后工单。",
+                "note": "实时同步物流与专票状态。",
             }
         llm_text, _, llm_engine = await chat_completion(
-            system_prompt="你是 FDE Desk Pro 商业级企业客服 AI。请结合给定官方售后 SOP 回复客户，控制在 120 字内，清晰分点。",
+            system_prompt=(
+                "你是星枢智控官方专属顾问智宝，请以热情、专业、条理清晰的商业服务口吻回答客户问题（220~320字）。"
+                "排版要求：第一行用一句话给出清晰核心结论；空一行后用 3~4 条带加粗小标题的要点详细说明物流/专票/排障步骤/24个月质保与下一步建议。"
+                "严禁出现任何后台技术术语（如 SQL、RAG、RBAC、status=ACTIVE、防重锁、幂等）。"
+            ),
             user_prompt=f"问题：{query}\n关联订单：{order_ref or 'ORD-2026-08914'}\n官方 SOP：\n{order_doc['raw_content'] if order_doc else base_answer}",
         )
         return {
@@ -551,13 +572,18 @@ async def _run_fde_rag_core(
         policy_doc = next((d for d in active_docs if d["doc_code"] == "DOC-POL-2026-03"), None)
         if policy_doc:
             base_answer = (
-                "您好！已按 `status = 'ACTIVE'` 过滤作废旧制度，为您锁定最新现行标准：\n"
-                "根据 **《2026 年度差旅住宿标准修订通知》（企财字〔2026〕03号，2026-01-01 生效）**，"
-                "北京、上海、深圳等一线城市出差住宿报销上限已统一下调为 **¥450/晚**。\n"
-                "（系统已自动屏蔽已废止的 2023 版 ¥600/晚旧规，避免您超标预订被财务拒报。）"
+                "根据 2026 年现行有效差旅规范，上海等一线城市出差住宿报销上限为 **¥450 / 人 / 晚**，请按新标准预订以免财务退单。\n"
+                "• **现行依据与生效日**：依据 **《2026 年度差旅住宿标准修订通知》（企财字〔2026〕03号）**，该标准已于 **2026 年 1 月 1 日** 起正式执行。\n"
+                "• **适用城市范围**：覆盖北京、上海、深圳等一线城市出差及培训住宿，均统一执行每人每晚不超过 ¥450 元的报销上限。\n"
+                "• **报销避坑提醒**：原 2023 版旧标准（¥600/晚）现已正式废止，如您下周带队前往上海培训，建议优先选择协议商务酒店并开具增值税普通或专用发票以便顺利报销。\n"
+                "• **隐私与资料发送**：您提供的联系邮箱与手机号已在发送前完成脱敏保护，如需正式 PDF 版差旅制度文件，可随时联系企业行政或人工顾问获取。"
             )
             llm_text, _, llm_engine = await chat_completion(
-                system_prompt="你是 FDE Desk Pro 企业客服 AI。严格基于现行 ACTIVE 文档回答，控制在 110 字内，点明文号与生效日期。",
+                system_prompt=(
+                    "你是星枢智控官方专属顾问智宝。严格基于现行有效文档回答（200~280字），"
+                    "第一行一句话给出明确标准（¥450/晚），空一行后分 3 点写清楚文号、生效日期、适用城市与预订报销提醒。"
+                    "严禁出现 status=ACTIVE、SQL、RAG 等后台开发词。"
+                ),
                 user_prompt=f"问题：{query}\n现行文档({policy_doc['doc_code']} · 生效日 {policy_doc['effective_date']})：\n{policy_doc['raw_content']}",
             )
             ms = round(max(31.8, (time.perf_counter() - t0) * 1000), 1)
@@ -625,17 +651,19 @@ async def _run_fde_rag_core(
                 else "大客户底价字段已按当前角色自动脱敏隐藏"
             )
             base_answer = (
-                f"您好！已通过版面结构化引擎为您精确核对 **{matched['model']}（{matched['series']}）** 2026 年度最新渠道报价：\n"
-                f"• 渠道标准价：**{matched['standard_price']}**（起订量：{matched['moq']}）\n"
-                f"• 单配易损备件单价：**{matched['spare_price']}**（与主机整机价已严格分列，绝不错报）\n"
-                f"• 权限脱敏说明：{floor_text}。"
+                f"为您核实 **{matched['model']}（{matched['series']}）** 2026 年度官方渠道标准价为 **{matched['standard_price']}**，起订量 **{matched['moq']}**，苏州仓现货直发。\n"
+                f"• **阶梯采购说明**：标准采购批次执行渠道标准价 **{matched['standard_price']}**（含 13% 增值税专用发票）；如单批采购达到 20 台以上或签订年度框架协议，可为您对接华东大客户经理申请专项阶梯优惠。\n"
+                f"• **备件与整机分列**：本机型配套原厂易损备件参考价为 **{matched['spare_price']}**，整机与备件价格清晰透明，避免选型混淆。\n"
+                "• **交付与质保承诺**：下单后 **48 小时内** 由苏州中心仓发顺丰重货，整机享 **24 个月原厂质保**，质保期内出现非人为硬件故障支持免费先行备机发运。\n"
+                f"• **报价依据**：2026 官方渠道价目表（{price_doc['doc_code']}），如需获取详细接线规范、选型手册或正式盖章报价单，可随时点击下方快捷按钮继续咨询。"
             )
             llm_text, llm_ms, llm_engine = await chat_completion(
                 system_prompt=(
-                    "你是 FDE Desk Pro 商业级企业客服 AI。只能严格基于给定结构化报价表 JSON 回答，"
-                    "严禁编造数字，回答控制在 110 字内，语气专业干练，必须标注报价来源文档编号。"
+                    "你是星枢智控官方专属顾问智宝。严格基于给定报价记录回复客户（220~300字），严禁编造任何未给出的价格或底价。"
+                    "第一行一句话清晰说明型号、渠道标准价与起订量；空一行后分 3~4 点介绍含13%专票说明、备件分列参考、48小时苏州仓交付及24个月免费备机质保，并自然标注报价文档编号。"
+                    "严禁出现『权限脱敏』『L4』『JSON』『合并表头』等后台开发术语。"
                 ),
-                user_prompt=f"客户问题：{query}\n已脱敏结构化记录：{json.dumps({k: v for k, v in matched.items() if show_floor or k != 'vip_floor_price'}, ensure_ascii=False)}\n来源：{price_doc['doc_code']} {matched['source_loc']}",
+                user_prompt=f"客户问题：{query}\n官方报价记录：{json.dumps({k: v for k, v in matched.items() if show_floor or k != 'vip_floor_price'}, ensure_ascii=False)}\n来源：{price_doc['doc_code']} {matched['source_loc']}",
             )
             final_answer = llm_text or base_answer
             ms = round(max(42.6, (time.perf_counter() - t0) * 1000), 1)
@@ -822,12 +850,14 @@ async def _run_fde_rag_core(
 
         llm_text, _, llm_engine = await chat_completion(
             system_prompt=(
-                "你是星枢智控（AETHER DESK）资深工控技术与企业 AI 客服智宝。"
-                "严格基于提供的 GraphRAG 多跳关联路径、设备技术说明书章节切片与现行制度作答，"
-                "必须保留关键型号、故障码、备件 SKU、金额、力矩/电压阈值和文档编号；"
-                "若所给证据未直接覆盖用户问题，必须诚实拒答并明确建议「转接人工客服或专属技术顾问核实」，严禁编造或推测，控制在 180 字内。"
+                "你是星枢智控资深工控技术与专属顾问智宝，请以专业、详尽、易读的方式回复客户（230~350字）。"
+                "排版要求：第一行用一句话直接给出核心答案（型号/备件SKU/金额/关键参数）；空一行后用 3~4 条带加粗小标题的要点展开现场排查步骤、安装/安全红线、质保免费政策及实用建议。"
+                "硬性约束：1）必须保留证据中的关键型号、故障码、备件 SKU、金额、力矩/净空/电压/寄存器数值与文档编号；"
+                "2）严禁提及已废止的旧版金额（例如不要出现旧版上门费 2,200 元）；"
+                "3）严禁出现 GraphRAG、SQL、RBAC、status=ACTIVE、切片、向量、防重锁、幂等 等内部系统黑话；"
+                "4）若所给证据未直接覆盖用户问题，必须诚实说明并建议「转接人工客服或专属技术顾问核实」，严禁编造。"
             ),
-            user_prompt=f"客户问题：{query}\n已通过 RBAC({role_level}) 与 ACTIVE 过滤的多跳图谱与千级切片证据：\n{context_blob}",
+            user_prompt=f"客户问题：{query}\n官方核验资料：\n{context_blob}",
             trace_route="rag/graph-hybrid",
         )
 
@@ -912,7 +942,8 @@ async def _run_fde_rag_core(
         context = top_doc["raw_content"][:900]
         llm_text, _, llm_engine = await chat_completion(
             system_prompt=(
-                "你是星枢智控（AETHER DESK）商业级企业 AI 客服智宝。严格基于提供的现行生效知识库原文作答，不要编造未出现的信息，控制在 130 字内。"
+                "你是星枢智控官方专属顾问智宝。严格基于提供的现行官方资料作答（200~280字），第一行给出明确核心结论，空一行后分点详细解释并给出落地操作建议。"
+                "不要编造未出现的信息，严禁出现内部系统术语。"
             ),
             user_prompt=f"客户问题：{query}\n来源文档({top_doc['doc_code']} {top_doc['title']})：\n{context}",
         )
@@ -958,10 +989,22 @@ async def _run_fde_rag_core(
         "latency_ms": ms,
         "confidence": 0.95,
         "answer": (
-            "您好，我在当前您有权访问的现行生效知识库中未检索到与该问题直接匹配的官方依据。"
-            "为确保答复 100% 准确、不编造参数，我已为您准备好 **一键转接人工专员** 或创建工单，请问需要现在转人工吗？"
+            "目前星枢智控官方公开资料中尚未收录与该问题相关的信息，为保证答复严谨准确，我不会为您做无依据的猜测。\n"
+            "• **核实结果**：已完整检索公司 2026 年度旗舰产品目录、技术手册、售后与交付标准及最新官方公告，均未包含您提到的相关项目或业务信息。\n"
+            "• **严谨服务原则**：针对未公开规划、跨行业传闻或非标准业务咨询，我们坚持「无官方依据不编造」，避免给您的项目评估带来误导。\n"
+            "• **人工专员协助**：如果您需要了解星枢智控 2026 实际产品路线图、批量采购方案或对接市场与售前顾问，可以点击下方按钮一键转接人工专员为您进一步核实。"
         ),
-        "rich_card": None,
+        "rich_card": {
+            "type": "honest_refusal",
+            "badge": "官方资料核验提醒",
+            "title": "当前官方资料暂未收录该项信息",
+            "metrics": [
+                {"label": "资料核验范围", "value": "2026 官方手册与公告", "tone": "info"},
+                {"label": "答复准则", "value": "无据不编造 · 保持严谨", "tone": "success"},
+                {"label": "后续支持", "value": "支持一键转人工核实", "tone": "info"},
+            ],
+            "note": "如需进一步确认，可点击卡片下方按钮转接人工客服专员。",
+        },
         "citations": [],
         "trace": {
             "engine": "FDE 零幻觉诚实拒答门控",
