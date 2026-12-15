@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .acd_router import evaluate_high_risk_action, evaluate_sentiment_and_acd
 from .database import get_conn, is_pg, now_iso, rows_to_list
+from .exception_guard import evaluate_exception_guards
 from .graph_rag import extract_query_entities, search_kb_chunks, traverse_multihop
 from .llm_client import chat_completion
 from .memory_manager import (
@@ -283,6 +284,7 @@ async def run_fde_rag(
             customer_company=customer_company,
             conv_id=conv_id,
             t_dag0=t_dag0,
+            has_active_model_in_memory=bool(mem.get("active_model")),
         )
 
     # Persist grounded SKUs/faults/orders from AI reply back into the exact active topic thread
@@ -352,6 +354,7 @@ async def _run_fde_rag_core(
     customer_company: str = "",
     conv_id: str = "",
     t_dag0: float = 0.0,
+    has_active_model_in_memory: bool = False,
 ):
     t0 = t_dag0 or time.perf_counter()
 
@@ -362,7 +365,19 @@ async def _run_fde_rag_core(
     if esc is not None:
         return esc, None, "acd_escalation"
 
-    # LAYER 0B: High-Risk ERP Write Action Confirm + Cross-Tenant Order Ownership Guard
+    # LAYER 0B: Commercial Exception, Injection, Fake-Order, Boundary & Unresolved Loop-Breaker Guards
+    exc_res = evaluate_exception_guards(
+        query,
+        role_level=role_level,
+        actor=actor,
+        customer_company=customer_company,
+        conv_id=conv_id,
+        has_active_model_in_memory=has_active_model_in_memory,
+    )
+    if exc_res is not None:
+        return exc_res, None, f"exception_{exc_res.get('exception_type', 'guard')}"
+
+    # LAYER 0C: High-Risk ERP Write Action Confirm + Cross-Tenant Order Ownership Guard
     act = evaluate_high_risk_action(
         query, customer_company=customer_company, role_level=role_level, order_ref=order_ref, conv_id=conv_id
     )

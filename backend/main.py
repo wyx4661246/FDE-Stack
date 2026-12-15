@@ -544,8 +544,10 @@ def list_conversations(folder: Optional[str] = None, channel: Optional[str] = No
             "ai_active": 0,
             "human_needed": 0,
             "rbac_blocked": 0,
+            "exception_unresolved": 0,
             "resolved": 0,
         }
+        exc_keywords = ("异常", "无法解决", "死循环", "注入", "越界", "单号不存在", "首次排查", "信息残缺", "ACD情绪升级")
         enriched = []
         for c in convs:
             last = conn.execute(
@@ -560,6 +562,8 @@ def list_conversations(folder: Optional[str] = None, channel: Optional[str] = No
             c["last_message"] = (("[内部备注] " if last["is_internal_note"] else "") + last["content"][:70]) if last else c["topic"]
             c["last_sender_type"] = last["sender_type"] if last else ""
             c["last_blocked_acl"] = bool(has_block)
+            tag_blob = " ".join(c.get("tags") or []) + " " + (c.get("topic") or "")
+            c["is_exception"] = any(k in tag_blob for k in exc_keywords)
 
             if c["status"] != "resolved":
                 counts["all_open"] += 1
@@ -573,6 +577,8 @@ def list_conversations(folder: Optional[str] = None, channel: Optional[str] = No
                 counts["mine"] += 1
             if c["last_blocked_acl"]:
                 counts["rbac_blocked"] += 1
+            if c["is_exception"]:
+                counts["exception_unresolved"] += 1
 
             # Filter
             if channel and channel != "all" and c["channel"] != channel:
@@ -584,6 +590,8 @@ def list_conversations(folder: Optional[str] = None, channel: Optional[str] = No
             elif folder == "human_needed" and c["status"] not in ("human_needed", "human_active"):
                 continue
             elif folder == "rbac_blocked" and not c["last_blocked_acl"]:
+                continue
+            elif folder == "exception_unresolved" and not c["is_exception"]:
                 continue
             elif folder == "resolved" and c["status"] != "resolved":
                 continue
@@ -856,6 +864,26 @@ async def post_customer_message(conv_id: str, req: MessageReq):
             conn.execute(
                 "UPDATE conversations SET status = 'human_needed', assignee_id = 'agent-wang', assignee_name = '王工', priority = 'high', version = COALESCE(version, 1) + 1, updated_at = ? WHERE id = ?",
                 (ts2, conv_id),
+            )
+        await ws_hub.broadcast_agents({"event": "new_message", "conversation_id": conv_id, "from": "system"})
+        await ws_hub.broadcast_customer(conv_id, {"event": "new_message", "conversation_id": conv_id})
+        out_res = get_conversation(conv_id, mark_read=False)
+        if idem_key:
+            save_idempotency(f"cmsg:{conv_id}:{idem_key}", out_res)
+        return out_res
+
+    # If conversation is already handed off to human engineer/supervisor, keep AI strictly SILENT (Anti-Collision Lock!)
+    if conv["status"] in ("human_needed", "human_active") and not req.force_ai:
+        ts_h = now_iso()
+        with get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO messages(
+                    conversation_id, sender_type, sender_name, content, is_internal_note,
+                    rag_mode, latency_ms, confidence, created_at
+                ) VALUES (?, 'system', '人机防抢答静默锁', ?, 0, 'fde', 1.2, 1.0, ?)
+                """,
+                (conv_id, f"消息已实时同步给专属人工坐席（{conv.get('assignee_name') or '值班工程师'}），为防止人机抢答冲突，AI 当前保持静默等待工程师回复。", ts_h),
             )
         await ws_hub.broadcast_agents({"event": "new_message", "conversation_id": conv_id, "from": "system"})
         await ws_hub.broadcast_customer(conv_id, {"event": "new_message", "conversation_id": conv_id})

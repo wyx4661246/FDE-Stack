@@ -167,6 +167,7 @@ function renderConvList() {
             <div class="conv-foot">
               <span class="pill ${st.cls}">${st.text}</span>
               <span class="pill pill-neutral mono">${esc(c.customer_role)}</span>
+              ${c.is_exception ? '<span class="pill pill-amber">⚠️ 异常</span>' : ""}
               ${c.last_blocked_acl ? '<span class="pill pill-rose">403</span>' : ""}
             </div>
           </div>
