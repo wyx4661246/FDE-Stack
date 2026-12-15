@@ -384,6 +384,16 @@ def init_db() -> None:
                 updated_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS conversation_memory (
+                conv_id TEXT PRIMARY KEY,
+                memory_json TEXT NOT NULL,
+                turn_count INTEGER DEFAULT 0,
+                active_thread_id TEXT DEFAULT '',
+                raw_tokens INTEGER DEFAULT 0,
+                compressed_tokens INTEGER DEFAULT 0,
+                updated_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS kg_entities (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,

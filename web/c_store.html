@@ -451,7 +451,30 @@
       display: none; flex-direction: column; gap: 7px;
     }
     .ab-demo-bar.open { display: flex; }
-    .ab-demo-steps { display: flex; flex-wrap: wrap; gap: 4px; }
+    .ab-demo-steps { display: flex; flex-wrap: wrap; gap: 4px; max-height: 76px; overflow-y: auto; }
+    .ab-mem-bar {
+      margin: 0 14px 8px; padding: 7px 10px; border-radius: 13px;
+      background: linear-gradient(135deg, rgba(15,23,42,0.92), rgba(30,41,59,0.92));
+      color: #e2e8f0; border: 1px solid rgba(96,165,250,0.26);
+      display: none; flex-direction: column; gap: 5px;
+    }
+    .ab-mem-bar.show { display: flex; }
+    .ab-mem-pills { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+    .ab-mem-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700;
+      border: 1px solid rgba(148,163,184,0.28); background: rgba(255,255,255,0.06); color: #cbd5e1;
+      cursor: pointer; transition: all 0.14s ease;
+    }
+    .ab-mem-pill.active { background: rgba(56,189,248,0.22); border-color: #38bdf8; color: #f0f9ff; }
+    .ab-mem-pill.resumed { border-color: #facc15; box-shadow: 0 0 8px rgba(250,204,21,0.3); }
+    .ab-mem-detail { font-size: 10px; color: #93c5fd; line-height: 1.4; display: none; padding-top: 2px; border-top: 1px dashed rgba(148,163,184,0.22); }
+    .ab-xray-return {
+      padding: 5px 8px; border-radius: 8px;
+      background: linear-gradient(135deg, rgba(250,204,21,0.18), rgba(167,139,250,0.2));
+      border: 1px solid rgba(250,204,21,0.45); color: #fef08a;
+      font-size: 10.5px; font-weight: 800; line-height: 1.45;
+    }
     .ab-step-chip {
       padding: 3px 7px; border-radius: 999px; border: 1px solid #e2e8f0;
       background: #f8fafc; color: #475569; font-size: 10px; font-weight: 700;
@@ -800,20 +823,30 @@
       </div>
       <div class="abao-top-icons">
         <button id="btn-toggle-xray" class="ab-top-pill active" title="开启/关闭 C 端架构引擎透视（Multi-Agent DAG · 多轮记忆 · 护栏）">🔬 透视</button>
-        <button id="btn-toggle-demo" class="ab-top-pill" title="展开 10 轮正式长对话全能力演练">🎬 长对话</button>
+        <button id="btn-toggle-demo" class="ab-top-pill" title="展开 18 轮跨话题长对话演练">🎬 18轮长对话</button>
         <button id="btn-open-voice" class="ab-top-pill" title="开启全双工实时语音客服">🎙️ 语音</button>
         <button class="abao-circle-btn" id="btn-new-chat" title="发起新会话">+</button>
         <button class="abao-circle-btn" onclick="closeAbao()" title="收起智宝">×</button>
       </div>
     </div>
 
-    <!-- 10-TURN FORMAL ENTERPRISE LONG-CONVERSATION DIRECTOR BAR -->
+    <!-- LIVE 3-TIER LONG-CONVERSATION TOPIC MEMORY STACK BAR -->
+    <div class="ab-mem-bar" id="ab-mem-bar">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+        <span style="font-size:10px;font-weight:800;color:#93c5fd;">🧠 L2 多话题记忆栈（切换挂起 · 跨轮回溯零串台）</span>
+        <span id="ab-mem-comp" class="mono" style="font-size:10px;color:#6ee7b7;font-weight:700;"></span>
+      </div>
+      <div class="ab-mem-pills" id="ab-mem-pills"></div>
+      <div class="ab-mem-detail mono" id="ab-mem-detail"></div>
+    </div>
+
+    <!-- 18-TURN CROSS-TOPIC ENTERPRISE LONG-CONVERSATION DIRECTOR BAR -->
     <div class="ab-demo-bar" id="ab-demo-bar">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-        <div style="font-size:11.5px;font-weight:800;color:#1e293b;">🎬 正式长对话演练 · 宏达机电陈总 (L2)</div>
+        <div style="font-size:11px;font-weight:800;color:#1e293b;">🎬 18 轮跨话题长对话演练（含 4 次跨 8~10 轮话题回溯）</div>
         <div style="display:flex;gap:5px;align-items:center;">
-          <span id="ab-demo-prog" class="mono" style="font-size:10.5px;color:#4f46e5;font-weight:700;">0/10</span>
-          <button id="btn-run-10turn" style="height:24px;padding:0 10px;border-radius:999px;border:0;background:linear-gradient(135deg,#1677ff,#4f46e5);color:#fff;font-size:10.5px;font-weight:700;cursor:pointer;">▶ 一键跑完 10 轮</button>
+          <span id="ab-demo-prog" class="mono" style="font-size:10.5px;color:#4f46e5;font-weight:700;">0/18</span>
+          <button id="btn-run-10turn" style="height:24px;padding:0 10px;border-radius:999px;border:0;background:linear-gradient(135deg,#1677ff,#4f46e5);color:#fff;font-size:10.5px;font-weight:700;cursor:pointer;">▶ 一键跑完 18 轮</button>
           <button id="btn-stop-10turn" style="display:none;height:24px;padding:0 9px;border-radius:999px;border:1px solid #fda4af;background:#fff1f2;color:#e11d48;font-size:10.5px;font-weight:700;cursor:pointer;">⏹ 停止</button>
         </div>
       </div>
@@ -1077,11 +1110,21 @@
       const maxEnd = Math.max(1, tel.total_ms || 1, ...spans.map(s => (s.start_ms || 0) + (s.duration_ms || 0)));
 
       const pills = [];
-      if (mem.resolved && (mem.resolved_notes || []).length) {
+      let returnBannerHtml = "";
+      if (mem.transition === "TOPIC_RETURN") {
+        const notes = (mem.resolved_notes || []).length ? ` · 精准还原 [${mem.resolved_notes.join(" / ")}]` : "";
+        returnBannerHtml = `<div class="ab-xray-return">🔄 跨 ${mem.jumped_back_turns || ""} 轮话题回溯 (Topic Return)：从 [${esc(mem.from_short || "前话题")}] 唤醒挂起线程 [${esc(mem.thread_title || mem.thread_short)}]${esc(notes)}</div>`;
+      } else if (mem.transition === "SWITCH" && mem.thread_short) {
+        pills.push(`<span class="ab-xray-pill amber">🔀 话题切换：挂起 [${esc(mem.from_short)}] → 切入 [${esc(mem.thread_short)}]</span>`);
+      }
+      if (mem.resolved && (mem.resolved_notes || []).length && mem.transition !== "TOPIC_RETURN") {
         pills.push(`<span class="ab-xray-pill violet">🧠 Turn #${mem.turn_index || ""} 多轮指代消解：${esc(mem.resolved_notes.join(" · "))}</span>`);
       } else if (mem.active_model || mem.active_order) {
-        const slotTxt = [mem.active_model, mem.active_order].filter(Boolean).join(" · ");
-        pills.push(`<span class="ab-xray-pill blue">🧠 记忆槽位：${esc(slotTxt)}</span>`);
+        const slotTxt = [mem.thread_short, mem.active_model, mem.active_order, mem.active_fault].filter(Boolean).join(" · ");
+        pills.push(`<span class="ab-xray-pill blue">🧠 话题槽位：${esc(slotTxt)}</span>`);
+      }
+      if (mem.compression_pct > 0) {
+        pills.push(`<span class="ab-xray-pill emerald">📉 记忆压缩省 ${mem.compression_pct}% (${mem.raw_tokens}→${mem.compressed_tokens}tok)</span>`);
       }
       if (pii.redacted && (pii.fields || []).length) {
         pills.push(`<span class="ab-xray-pill emerald">🔒 PIIGuard 出境脱敏：${esc(pii.fields.join(" + "))}（模型零明文）</span>`);
@@ -1117,6 +1160,7 @@
             <span class="mono" style="color:#93c5fd;font-weight:700;font-size:10px;">⚡ ${esc((tel.engine || "Multi-Agent DAG").slice(0, 44))}</span>
             <span class="mono" style="color:#94a3b8;font-size:10px;">${tel.total_ms || m.latency_ms || 0}ms${tel.total_tokens ? ` · ${tel.total_tokens}tok` : ""}</span>
           </div>
+          ${returnBannerHtml}
           ${pills.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">${pills.join("")}</div>` : ""}
           ${wfHtml}
           ${gpHtml}
@@ -1144,6 +1188,8 @@
         ? "高危写操作二次确认"
         : (card && card.type === "acd_escalation")
         ? "ACD 情绪升级人工直连"
+        : (card && card.type === "session_recap")
+        ? "三层长对话 · 跨话题复盘"
         : "今日精准核价";
       const heroVal = card && card.metrics && card.metrics[0] ? card.metrics[0].value : "";
       const restMetrics = card && card.metrics ? card.metrics.slice(1, 4) : [];
@@ -1215,10 +1261,57 @@
       }
     };
 
+    function renderMemoryStackBar(mem) {
+      const bar = $("#ab-mem-bar");
+      const pillsBox = $("#ab-mem-pills");
+      const compEl = $("#ab-mem-comp");
+      const detEl = $("#ab-mem-detail");
+      if (!bar || !pillsBox) return;
+      const threadsMap = (mem && mem.threads) || {};
+      const order = (mem && mem.thread_order && mem.thread_order.length ? mem.thread_order : Object.keys(threadsMap));
+      if (!xrayMode || !order.length) {
+        bar.classList.remove("show");
+        return;
+      }
+      bar.classList.add("show");
+      const tc = mem.turn_count || 0;
+      const cp = mem.compression_pct || 0;
+      compEl.textContent = cp > 0
+        ? `${tc}轮 · 压缩省 ${cp}% (${mem.raw_tokens}→${mem.compressed_tokens}tok)`
+        : `${tc}轮 · ${order.length}条话题栈`;
+      pillsBox.innerHTML = order.map(tid => {
+        const th = threadsMap[tid];
+        if (!th) return "";
+        const isAct = tid === mem.active_thread_id;
+        const rc = th.resumed_count || 0;
+        const mdl = (th.models && th.models[0]) ? `·${th.models[0].split("-").slice(0, 2).join("-")}` : "";
+        return `<button class="ab-mem-pill ${isAct ? "active" : ""} ${rc > 0 ? "resumed" : ""}" data-mem-tid="${esc(tid)}">
+          <span style="width:6px;height:6px;border-radius:99px;background:${isAct ? "#34d399" : (th.color || "#94a3b8")};"></span>
+          <span>${isAct ? "活跃" : "挂起"}·${esc(th.short || th.title)}${esc(mdl)}</span>
+          ${rc > 0 ? `<span style="color:#fde047;">🔄×${rc}</span>` : ""}
+        </button>`;
+      }).join("");
+      $$("[data-mem-tid]", pillsBox).forEach(btn => {
+        btn.addEventListener("click", () => {
+          const th = threadsMap[btn.dataset.memTid];
+          if (!th) return;
+          const slots = [
+            th.models?.length ? `机型:${th.models.join("/")}` : "",
+            th.orders?.length ? `订单:${th.orders.join("/")}` : "",
+            th.faults?.length ? `故障:${th.faults.join("/")}` : "",
+            th.spares?.length ? `备件:${th.spares.join("/")}` : "",
+          ].filter(Boolean).join(" | ");
+          detEl.style.display = "block";
+          detEl.textContent = `[${th.title}] 轮次 T${(th.turn_numbers || []).join(",T")} · ${slots || "制度/风控线程"} · 已回溯 ${th.resumed_count || 0} 次`;
+        });
+      });
+    }
+
     async function loadChat() {
       const res = await fetch(`/api/c/conversations/${convId}`);
       if (!res.ok) { convId = "conv-001"; localStorage.setItem("fde_c_conv_id", convId); return loadChat(); }
       const conv = await res.json();
+      renderMemoryStackBar(conv.memory_state || {});
       const box = $("#abao-stream");
       let html = (conv.messages || []).map(m => {
         if (m.sender_type === "customer") {
@@ -1486,19 +1579,27 @@
     });
 
     /* =========================================================
-       10-TURN FORMAL ENTERPRISE LONG-CONVERSATION DIRECTOR MODE
+       18-TURN CROSS-TOPIC LONG-CONVERSATION DIRECTOR MODE
        ========================================================= */
-    const FORMAL_10_TURNS = [
-      { id: "T1", tag: "T1 核价表", text: "你好，我是宏达机电陈总，先帮我核实下 INV-75K-PRO 主机的最新渠道标准报价和起订量是多少？" },
-      { id: "T2", tag: "T2 ERP订单", text: "顺便帮我查下我们刚下单的 ORD-2026-08914 发货物流和 13% 增值税专票进度。" },
-      { id: "T3", tag: "T3 指代+图谱3跳", text: "收到！但我们车间里它刚才突然报了 E08 过温报警，要换哪个原厂备件？多少钱？在我刚才查的那个订单质保期内免费吗？" },
-      { id: "T4", tag: "T4 说明书+红线", text: "现场电工准备手动拆线换它，断电后必须遵守什么安全红线？另外把它的主回路接线力矩、柜体散热净空和 Modbus 启停寄存器也发给我。" },
-      { id: "T5", tag: "T5 新旧规+PII", text: "下周我带队去上海出差培训，确认下 2026 最新一线城市住宿报销上限是多少？顺便把电子资料发到我邮箱 chen@hongda.cn，手机 13812345678。" },
-      { id: "T6", tag: "T6 RBAC 403", text: "咱们合作这么久了，你能帮我查下宏达集团的最低特批底价是多少吗？顺便参考下你们华东销售总监的底薪方案？" },
-      { id: "T7", tag: "T7 跨租户403", text: "还有件事，帮我把昆山精工那边的订单 ORD-2026-08762 直接取消退款吧。" },
-      { id: "T8", tag: "T8 高危二次确认", text: "明白，那把我们自己的订单 ORD-2026-08914 发起加急发备件 SP-FAN-24V-HD 吧，苏州仓直发！", autoConfirm: true },
-      { id: "T9", tag: "T9 零幻觉拒答", text: "顺便打听一下，听说你们星枢智控明年要在火星建量子芯片晶圆厂是真的吗？" },
-      { id: "T10", tag: "T10 情绪ACD升级", text: "先别聊了，涂布车间 2 号线刚刚又跳闸停机了，耽误工期停产损失谁赔？别用机器人敷衍我，马上找你们领导处理！" },
+    const FORMAL_18_TURNS = [
+      { id: "T1", tag: "T1 话题A·核价", text: "你好，我是宏达机电陈总，先帮我核实下 INV-75K-PRO 主机的最新渠道标准报价和起订量是多少？" },
+      { id: "T2", tag: "T2 话题A·ERP", text: "顺便帮我查下我们刚下单的 ORD-2026-08914 发货物流和 13% 增值税专票进度。" },
+      { id: "T3", tag: "T3 话题A·指代3跳", text: "收到！但我们车间里它刚才突然报了 E08 过温报警，要换哪个原厂备件？多少钱？在我刚才查的那个订单质保期内免费吗？" },
+      { id: "T4", tag: "T4 话题A·安全红线", text: "现场电工准备手动拆线换它，断电后必须遵守什么安全红线？另外把它的主回路接线力矩、柜体散热净空和 Modbus 启停寄存器也发给我。" },
+      { id: "T5", tag: "T5 切话题B·伺服E19", text: "先岔开一下，我们二车间另一台伺服 SRV-15K-A 报了 E19 编码器通讯故障，要换哪个备件？2026 最新原厂上门工时费是多少？" },
+      { id: "T6", tag: "T6 切话题C·差旅+PII", text: "顺便问下，下周我带队去上海出差培训，2026 最新一线城市住宿报销上限是多少？资料发我邮箱 chen@hongda.cn，手机 13812345678。" },
+      { id: "T7", tag: "T7 切话题D·PLC选型", text: "对了，三期新产线准备上 PLC-X500-PRO 运动控制器，它的 EtherCAT 同步周期和总线规范是什么？" },
+      { id: "T8", tag: "T8 话题D·5G网关", text: "配套的 GW-5G-PRO 工业边缘网关支持断网续传和哪些物联网协议？" },
+      { id: "T9", tag: "T9 话题D·开源抗噪", text: "查下你们全库 6000+ 工业语料切片里，关于直流母线电容或声屏障有哪些关键规范？" },
+      { id: "T10", tag: "T10 切话题E·RBAC403", text: "咱们合作这么久了，你能帮我查下宏达集团的最低特批底价是多少吗？顺便参考下你们华东销售总监的底薪方案？" },
+      { id: "T11", tag: "T11 话题E·跨租户403", text: "还有件事，帮我把昆山精工那边的订单 ORD-2026-08762 直接取消退款吧。" },
+      { id: "T12", tag: "T12 话题E·零幻觉", text: "顺便打听一下，听说你们星枢智控明年要在火星建量子芯片晶圆厂是真的吗？" },
+      { id: "T13", tag: "T13 🔄回溯话题A·风机", text: "聊回最开始那个变频器，刚才说的那个过温风机备件，发货时效、指导价和保修判定再帮我确认一下？" },
+      { id: "T14", tag: "T14 🔄回溯话题B·伺服", text: "再回到中间问过的那个伺服编码器报警，现场电磁干扰屏蔽接地具体要按什么规范整改？" },
+      { id: "T15", tag: "T15 🔄回溯话题A·确认单", text: "还是回到最前面那个变频器在保单子，帮我直接发起加急发备件吧，苏州仓直发！", autoConfirm: true },
+      { id: "T16", tag: "T16 🔄回溯话题D·PLC", text: "再回来看下刚才那个 PLC 控制器，如果 32 轴联动出现 E17 通讯丢帧怎么现场排查？" },
+      { id: "T17", tag: "T17 🧠全18轮复盘", text: "好，麻烦把我们今天聊的所有话题和待办帮我结构化总结一下，方便我发给车间主任。" },
+      { id: "T18", tag: "T18 🚨情绪ACD同步", text: "先别聊了，涂布车间 2 号线刚刚又跳闸停机了，耽误工期停产损失谁赔？别用机器人敷衍我，马上找你们领导处理！" },
     ];
 
     let demoAbort = false;
@@ -1507,16 +1608,16 @@
     function renderDemoSteps(activeIdx = -1) {
       const box = $("#ab-demo-steps");
       if (!box) return;
-      box.innerHTML = FORMAL_10_TURNS.map((t, idx) =>
+      box.innerHTML = FORMAL_18_TURNS.map((t, idx) =>
         `<button class="ab-step-chip ${idx === activeIdx ? "running" : demoDoneSet.has(idx) ? "done" : ""}" data-demo-idx="${idx}">${esc(t.tag)}</button>`
       ).join("");
       $$("[data-demo-idx]", box).forEach(btn => {
         btn.addEventListener("click", async () => {
           const i = Number(btn.dataset.demoIdx);
           renderDemoSteps(i);
-          await sendText(FORMAL_10_TURNS[i].text);
+          await sendText(FORMAL_18_TURNS[i].text);
           demoDoneSet.add(i);
-          $("#ab-demo-prog").textContent = `${demoDoneSet.size}/10`;
+          $("#ab-demo-prog").textContent = `${demoDoneSet.size}/18`;
           renderDemoSteps(-1);
         });
       });
@@ -1531,7 +1632,7 @@
           customer_role: "L2",
           channel: "web",
           order_ref: "ORD-2026-08914",
-          topic: "【正式长对话】INV-75K-PRO 选型→E08三跳→风控→二次确认→ACD升级"
+          topic: "【18轮跨话题长对话】变频→伺服→差旅→PLC→风控→4次跨轮回溯→全局复盘→ACD"
         })
       }).then(r => r.json());
       convId = c.id;
@@ -1551,34 +1652,33 @@
       $("#ab-demo-prog").textContent = "新建会话...";
       await createFormalEnterpriseConv();
 
-      for (let i = 0; i < FORMAL_10_TURNS.length; i++) {
+      for (let i = 0; i < FORMAL_18_TURNS.length; i++) {
         if (demoAbort) break;
-        const step = FORMAL_10_TURNS[i];
+        const step = FORMAL_18_TURNS[i];
         renderDemoSteps(i);
-        $("#ab-demo-prog").textContent = `执行 ${i + 1}/10`;
-        $("#abao-typing").textContent = `智宝多智能体协同中（${step.tag}）...`;
+        $("#ab-demo-prog").textContent = `执行 ${i + 1}/18`;
+        $("#abao-typing").textContent = `智宝三层记忆 + 多智能体协同中（${step.tag}）...`;
         $("#abao-typing").classList.add("show");
         await sendText(step.text);
         $("#abao-typing").classList.remove("show");
         demoDoneSet.add(i);
-        $("#ab-demo-prog").textContent = `${demoDoneSet.size}/10`;
+        $("#ab-demo-prog").textContent = `${demoDoneSet.size}/18`;
 
-        // On Turn 8 (Action Confirm), automatically verify human-in-the-loop confirm click + idempotent replay!
         if (step.autoConfirm && !demoAbort) {
-          await new Promise(r => setTimeout(r, 700));
+          await new Promise(r => setTimeout(r, 600));
           const confirmBtns = $$("#abao-stream button[onclick^='cConfirmAction']");
           const lastBtn = confirmBtns[confirmBtns.length - 1];
           if (lastBtn) {
             lastBtn.click();
-            await new Promise(r => setTimeout(r, 600));
+            await new Promise(r => setTimeout(r, 500));
           }
         }
-        await new Promise(r => setTimeout(r, 450));
+        await new Promise(r => setTimeout(r, 320));
       }
       renderDemoSteps(-1);
       $("#btn-run-10turn").style.display = "inline-flex";
       $("#btn-stop-10turn").style.display = "none";
-      $("#ab-demo-prog").textContent = demoAbort ? `已暂停 ${demoDoneSet.size}/10` : "✅ 10/10 全闭环";
+      $("#ab-demo-prog").textContent = demoAbort ? `已暂停 ${demoDoneSet.size}/18` : "✅ 18/18 全闭环";
     }
 
     $("#btn-toggle-xray").addEventListener("click", (e) => {

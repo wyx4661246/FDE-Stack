@@ -60,6 +60,7 @@ from .graph_rag import (
 from .knowledge_corpus import run_incremental_hash_sync, seed_enterprise_corpus_if_needed
 from .llm_client import chat_completion, resolve_llm_config, test_llm_connection
 from .load_tester import get_process_memory_mb, run_concurrency_load_test
+from .memory_manager import load_conversation_memory
 from .multi_agent import get_recent_agent_traces, get_token_cost_summary
 from .policy_studio import get_active_policies, load_studio_policies, save_studio_policies
 from .rag_engine import ROLE_META, run_fde_rag, run_naive_rag
@@ -633,6 +634,7 @@ def get_conversation(conv_id: str, mark_read: bool = True):
     out["messages"] = [_hydrate_message(m) for m in msgs]
     out["tickets"] = tks
     out["order_detail"] = order
+    out["memory_state"] = load_conversation_memory(conv_id)
     return out
 
 
@@ -683,6 +685,7 @@ def get_customer_conversation(conv_id: str):
             }
         hydrated.append(hm)
     out["messages"] = hydrated
+    out["memory_state"] = load_conversation_memory(conv_id)
     return out
 
 
