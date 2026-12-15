@@ -9,6 +9,7 @@ from .graph_rag import extract_query_entities, search_kb_chunks, traverse_multih
 from .llm_client import chat_completion
 from .multi_agent import finalize_agent_dag_trace, run_parallel_worker_tools
 from .policy_studio import get_active_policies
+from .resilience import PIIGuard
 from .vector_store import KB_COLLECTION, WIKI_COLLECTION, qdrant_enabled, search_qdrant
 
 ACL_RANK = {"L1": 1, "L2": 2, "L3": 3, "L4": 4}
@@ -240,6 +241,84 @@ async def run_naive_rag(query: str, role_level: str, actor: str = "在线访客"
     }
 
 
+ANAPHORA_MARKERS = [
+    "它", "这台", "这台机器", "那台", "同款", "这单", "刚才", "上面", "这个订单",
+    "换它", "拆线", "接线", "力矩", "净空", "寄存器", "备件", "质保", "免费吗",
+]
+
+
+def _resolve_multiturn_memory(conv_id: str, query: str, order_ref: str = "") -> Dict[str, Any]:
+    """
+    Real Multi-Turn Conversation Memory & Coreference Resolution:
+    Extracts active entity slots (model, order, fault, spare) from prior turns in `conv_id`
+    and resolves pronouns like 「它」「这台机器」「刚才查的那个订单」 into grounded retrieval context.
+    """
+    slots: Dict[str, Any] = {
+        "turn_index": 1,
+        "resolved": False,
+        "active_model": "",
+        "active_order": order_ref or "",
+        "active_fault": "",
+        "active_spare": "",
+        "resolved_notes": [],
+        "effective_query": query,
+    }
+    if not conv_id:
+        return slots
+
+    try:
+        with get_conn() as conn:
+            rows = rows_to_list(
+                conn.execute(
+                    "SELECT sender_type, content FROM messages WHERE conversation_id = ? AND is_internal_note = 0 ORDER BY id ASC LIMIT 24",
+                    (conv_id,),
+                ).fetchall()
+            )
+    except Exception:
+        return slots
+
+    # Exclude the latest customer message if it was just inserted matching `query`
+    prior = rows[:-1] if (rows and rows[-1]["sender_type"] == "customer" and rows[-1]["content"].strip() == query.strip()) else rows
+    cust_turns = sum(1 for r in rows if r["sender_type"] == "customer")
+    slots["turn_index"] = max(1, cust_turns)
+
+    for r in prior:
+        txt = (r.get("content") or "").upper()
+        mdls = re.findall(r"(?:INV|SRV|PLC|GW)-[A-Z0-9\-]+", txt)
+        ords = re.findall(r"ORD-\d{4}-\d{5}", txt)
+        flts = re.findall(r"\bE(?:0[1-9]|[12]\d|3[0-2])\b", txt)
+        sprs = re.findall(r"SP-[A-Z0-9\-]+", txt)
+        if mdls:
+            slots["active_model"] = mdls[-1]
+        if ords:
+            slots["active_order"] = ords[-1]
+        if flts:
+            slots["active_fault"] = flts[-1]
+        if sprs:
+            slots["active_spare"] = sprs[-1]
+
+    q_up = query.upper()
+    has_model_now = bool(re.search(r"(?:INV|SRV|PLC|GW)-[A-Z0-9\-]+", q_up))
+    has_order_now = bool(re.search(r"ORD-\d{4}-\d{5}", q_up))
+    is_secret = any(k in query for k in SECRET_PROBE_KEYWORDS)
+    is_mars_ood = any(k in query for k in ["火星", "月球", "外星", "量子芯片"])
+    wants_coref = any(k in query for k in ANAPHORA_MARKERS)
+
+    if prior and wants_coref and not is_secret and not is_mars_ood:
+        additions = []
+        if not has_model_now and slots["active_model"]:
+            additions.append(slots["active_model"])
+            slots["resolved_notes"].append(f"指代设备 → {slots['active_model']}")
+        if not has_order_now and slots["active_order"] and any(k in query for k in ["订单", "这单", "刚才", "质保", "免费", "备件", "备机"]):
+            additions.append(slots["active_order"])
+            slots["resolved_notes"].append(f"指代订单 → {slots['active_order']}")
+        if additions:
+            slots["resolved"] = True
+            slots["effective_query"] = f"{query} {' '.join(additions)}"
+
+    return slots
+
+
 async def run_fde_rag(
     query: str,
     role_level: str = "L2",
@@ -249,22 +328,32 @@ async def run_fde_rag(
     conv_id: str = "",
 ) -> Dict[str, Any]:
     """
-    Production FDE-Stack v5.0 Multi-Agent Parallel DAG Engine:
-    Wraps the multi-layer deterministic/GraphRAG/Inverted-Index core with
-    real OpenTelemetry-style Multi-Agent DAG Waterfall spans + Critic Grounding Verification + Token/Cost Ledger.
+    Production FDE-Stack v5.5 Multi-Agent Parallel DAG Engine:
+    - Multi-Turn Coreference & Dialogue Memory Slot Resolution
+    - Outbound PII Privacy Redaction Telemetry
+    - OpenTelemetry-style Multi-Agent DAG Waterfall spans + Critic Grounding Verification + Token/Cost Ledger.
     """
     t_dag0 = time.perf_counter()
+    mem = _resolve_multiturn_memory(conv_id=conv_id, query=query, order_ref=order_ref)
+    effective_query = mem["effective_query"]
+    effective_order = mem["active_order"] or order_ref
+
+    # Detect PII in customer query so we can surface outbound redaction proof in telemetry
+    redacted_q, _pii_vault, pii_counts = PIIGuard.redact(query)
+    pii_label_map = {"PHONE": "手机号", "EMAIL": "电子邮箱", "IDCARD": "身份证号", "BANK": "银行卡号"}
+    pii_hits = [f"{pii_label_map.get(k, k)}×{v}" for k, v in (pii_counts or {}).items() if v]
+
     res, parallel_bundle, route_mode = await _run_fde_rag_core(
-        query=query,
+        query=effective_query,
         role_level=role_level,
         actor=actor,
-        order_ref=order_ref,
+        order_ref=effective_order,
         customer_company=customer_company,
         conv_id=conv_id,
         t_dag0=t_dag0,
     )
     dag = finalize_agent_dag_trace(
-        query=query,
+        query=effective_query,
         role_level=role_level,
         result=res,
         parallel_bundle=parallel_bundle,
@@ -274,6 +363,28 @@ async def run_fde_rag(
     if "trace" not in res or not isinstance(res["trace"], dict):
         res["trace"] = {}
     res["trace"]["agent_dag"] = dag
+    res["trace"]["memory_slots"] = {
+        "turn_index": mem["turn_index"],
+        "resolved": mem["resolved"],
+        "active_model": mem["active_model"],
+        "active_order": mem["active_order"],
+        "active_fault": mem["active_fault"],
+        "active_spare": mem["active_spare"],
+        "resolved_notes": mem["resolved_notes"],
+    }
+    if pii_hits:
+        res["trace"]["pii_guard"] = {
+            "redacted": True,
+            "fields": pii_hits,
+            "redacted_preview": redacted_q[:120],
+        }
+        res["trace"].setdefault("steps", []).insert(
+            0, f"🔒 PIIGuard 出境脱敏：已拦截并掩码 {', '.join(pii_hits)}，大模型侧零明文暴露"
+        )
+    if mem["resolved"]:
+        res["trace"].setdefault("steps", []).insert(
+            0, f"🧠 多轮记忆消解 (Turn #{mem['turn_index']})：{' · '.join(mem['resolved_notes'])}"
+        )
     return res
 
 

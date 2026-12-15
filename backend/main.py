@@ -638,7 +638,7 @@ def get_conversation(conv_id: str, mark_read: bool = True):
 
 @app.get("/api/c/conversations/{conv_id}")
 def get_customer_conversation(conv_id: str):
-    """Customer-safe conversation view: strictly strips internal agent notes & internal trace."""
+    """Customer-safe conversation view: strictly strips internal agent notes & secrets while exposing safe public architecture telemetry."""
     with get_conn() as conn:
         conv = row_to_dict(conn.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone())
         if not conv:
@@ -653,7 +653,34 @@ def get_customer_conversation(conv_id: str):
     hydrated = []
     for m in msgs:
         hm = _hydrate_message(m)
-        hm.pop("trace", None)
+        raw_trace = hm.pop("trace", None) or {}
+        if hm.get("sender_type") == "ai" and isinstance(raw_trace, dict):
+            dag = raw_trace.get("agent_dag") or {}
+            safe_spans = [
+                {
+                    "agent": sp.get("agent", ""),
+                    "role": sp.get("role", ""),
+                    "start_ms": sp.get("start_ms", 0),
+                    "duration_ms": sp.get("duration_ms", 0),
+                    "status": sp.get("status", "OK"),
+                    "parallel_group": sp.get("parallel_group", ""),
+                }
+                for sp in (dag.get("spans") or [])[:6]
+            ]
+            hm["public_telemetry"] = {
+                "engine": raw_trace.get("engine", ""),
+                "route_mode": dag.get("route_mode", ""),
+                "trace_id": dag.get("trace_id", ""),
+                "total_ms": dag.get("total_ms", hm.get("latency_ms", 0)),
+                "parallel_saved_ms": dag.get("parallel_saved_ms", 0),
+                "critic_score": dag.get("critic_score", hm.get("confidence", 0)),
+                "total_tokens": dag.get("total_tokens", 0),
+                "cost_cny": dag.get("cost_cny", 0),
+                "memory_slots": raw_trace.get("memory_slots") or {},
+                "pii_guard": raw_trace.get("pii_guard") or {},
+                "graph_paths": (raw_trace.get("graph_paths") or [])[:3],
+                "spans": safe_spans,
+            }
         hydrated.append(hm)
     out["messages"] = hydrated
     return out
