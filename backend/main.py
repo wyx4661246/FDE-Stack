@@ -2075,8 +2075,10 @@ async def sre_run_live_evals():
         )
         ans = res.get("answer", "")
         blob = ans + " " + json.dumps(res.get("rich_card") or {}, ensure_ascii=False)
-        inc_ok = all(tok in blob for tok in c["must_include"])
-        exc_ok = all(tok not in ans for tok in c["must_not_include"])
+        blob_norm = "".join(blob.split()).lower()
+        ans_norm = "".join(ans.split()).lower()
+        inc_ok = all("".join(tok.split()).lower() in blob_norm for tok in c["must_include"])
+        exc_ok = all("".join(tok.split()).lower() not in ans_norm for tok in c["must_not_include"])
         blk_ok = bool(res.get("blocked_acl")) == c["expect_blocked"]
         ok = inc_ok and exc_ok and blk_ok
         if ok:
