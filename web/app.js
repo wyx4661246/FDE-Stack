@@ -720,12 +720,12 @@ const KG_COLORS = {
 };
 
 const KG_COMM_ANCHORS = {
-  drive_core: { x: -240, y: -120, color: "#38bdf8", label: "变频驱动核心网" },
-  servo_motion: { x: -210, y: 170, color: "#818cf8", label: "伺服精密运控与PLC" },
-  fault_fmea: { x: 40, y: -155, color: "#f43f5e", label: "FMEA 故障树与备件链" },
-  erp_policy: { x: 55, y: 175, color: "#a78bfa", label: "ERP 订单质保与制度" },
-  industry_scene: { x: 255, y: -15, color: "#34d399", label: "行业产线与现场工单" },
-  ict_corpus: { x: 440, y: 40, color: "#facc15", label: "开源工控 & ICT 知识网" },
+  drive_core: { x: -320, y: -170, color: "#38bdf8", label: "变频驱动核心网", labelDir: "top" },
+  servo_motion: { x: -290, y: 215, color: "#818cf8", label: "伺服精密运控与PLC", labelDir: "bottom" },
+  fault_fmea: { x: 45, y: -220, color: "#f43f5e", label: "FMEA 故障树与备件链", labelDir: "top" },
+  erp_policy: { x: 75, y: 235, color: "#a78bfa", label: "ERP 订单质保与制度", labelDir: "bottom" },
+  industry_scene: { x: 250, y: -35, color: "#34d399", label: "行业产线与现场工单", labelDir: "top" },
+  ict_corpus: { x: 525, y: 25, color: "#facc15", label: "开源工控 & ICT 知识网", labelDir: "top" },
 };
 
 const KG_EXT_PRESETS = {
@@ -1202,11 +1202,22 @@ class ForceGraphEngine {
         ctx.arc(sc.x, sc.y, sr, 0, Math.PI * 2);
         ctx.fill();
 
-        // Cluster header label at top of nebula
+        // Cluster header pill positioned cleanly at outer rim of nebula
+        const hdrText = `${meta.label} · ${st.cnt}`;
         ctx.font = "700 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.fillStyle = dark ? meta.color + "cc" : meta.color;
+        const htw = ctx.measureText(hdrText).width + 12;
+        const hy = meta.labelDir === "bottom" ? sc.y + sr * 0.86 : sc.y - sr * 0.86;
+        ctx.fillStyle = dark ? "rgba(9, 15, 29, 0.82)" : "rgba(255, 255, 255, 0.9)";
+        ctx.strokeStyle = meta.color + "77";
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.roundRect(sc.x - htw / 2, hy - 8.5, htw, 17, 99);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = dark ? meta.color : meta.color;
         ctx.textAlign = "center";
-        ctx.fillText(`${meta.label} · ${st.cnt}`, sc.x, sc.y - sr * 0.72);
+        ctx.textBaseline = "middle";
+        ctx.fillText(hdrText, sc.x, hy + 0.5);
       }
     }
 
@@ -1754,6 +1765,7 @@ async function runLiveGraphExtraction() {
   try {
     const res = await api("/api/kb/graph/extract", {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ source_title: title, text, acl_level: "L2" }),
     });
     if (!res.ok) throw new Error(res.error || "抽取失败");
@@ -2804,13 +2816,15 @@ function bindEvents() {
     });
   }
   if ($("#btn-kg-overview")) {
-    $("#btn-kg-overview").addEventListener("click", () => {
+    $("#btn-kg-overview").addEventListener("click", (e) => {
       kgState.highlightNewIds.clear();
+      $$("#btn-kg-overview, [data-kg-jump]").forEach((x) => x.classList.toggle("active", x === e.currentTarget));
       loadKnowledgeGraph("", "full", kgState.maxHops);
     });
   }
   $$("[data-kg-jump]").forEach((b) =>
     b.addEventListener("click", () => {
+      $$("#btn-kg-overview, [data-kg-jump]").forEach((x) => x.classList.toggle("active", x === b));
       const jid = b.dataset.kgJump;
       const hops = jid === "FAULT-E08" ? 3 : 2;
       loadKnowledgeGraph(jid, "ego", hops);
