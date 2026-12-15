@@ -759,8 +759,12 @@ def seed_enterprise_corpus_if_needed() -> Dict[str, Any]:
                 "UPDATE kb_chunks SET search_tokens = ? WHERE chunk_id = ?",
                 [(build_search_tokens(f"{r['doc_code']} {r['title']} {r['section_path']} {r['content']}"), r["chunk_id"]) for r in missing_tok_rows],
             )
-        # Rebuild SQLite FTS5 virtual inverted index table (PostgreSQL uses live GIN index automatically)
-        if not is_pg():
+        # Build/refresh native DB inverted index AFTER bulk load (3s bulk GIN build vs 3m incremental flush!)
+        if is_pg():
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_kb_chunks_gin ON kb_chunks USING GIN (to_tsvector('simple', COALESCE(search_tokens, '')))"
+            )
+        else:
             conn.execute("DELETE FROM kb_chunks_fts")
             conn.execute("INSERT INTO kb_chunks_fts(chunk_id, search_tokens) SELECT chunk_id, search_tokens FROM kb_chunks")
 

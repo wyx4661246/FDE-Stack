@@ -441,9 +441,12 @@ def init_db() -> None:
             if is_pg():
                 conn.execute("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1")
                 conn.execute("ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS search_tokens TEXT DEFAULT ''")
-                conn.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_kb_chunks_gin ON kb_chunks USING GIN (to_tsvector('simple', COALESCE(search_tokens, '')))"
-                )
+                # Defer PG GIN index creation until bulk seed completes (3s cold-start vs 3m row-by-row GIN flush)
+                cnt = conn.execute("SELECT COUNT(*) AS c FROM kb_chunks").fetchone()["c"]
+                if cnt >= 1000:
+                    conn.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_kb_chunks_gin ON kb_chunks USING GIN (to_tsvector('simple', COALESCE(search_tokens, '')))"
+                    )
                 conn.commit()
             else:
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()]

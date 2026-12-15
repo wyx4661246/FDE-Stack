@@ -625,9 +625,10 @@ async def _run_fde_rag_core(
     top_chunk_score = chunk_hits[0]["score"] if chunk_hits else 0.0
     top_qdrant_score = q_hits[0]["score"] if q_hits else 0.0
 
-    # Strict relevance gate so out-of-domain queries (like Mars chip fab) never hallucinate from 800 open-source noise chunks!
+    # Strict hybrid relevance gate (Lexical + Dense Cross-Verification) so out-of-domain queries
+    # (like Mars chip fab) never hallucinate from brand-name dense cosine similarity alone!
     strong_chunk_match = top_chunk_score >= 1.55 or (is_manual_or_graph_query and top_chunk_score >= 0.85)
-    strong_qdrant_match = top_qdrant_score >= 0.50
+    strong_qdrant_match = (top_qdrant_score >= 0.66) or (top_qdrant_score >= 0.54 and top_chunk_score >= 0.45)
 
     if has_strong_graph or strong_chunk_match or strong_qdrant_match:
         evidence_lines: List[str] = []
@@ -741,7 +742,8 @@ async def _run_fde_rag_core(
             system_prompt=(
                 "你是星枢智控（AETHER DESK）资深工控技术与企业 AI 客服智宝。"
                 "严格基于提供的 GraphRAG 多跳关联路径、设备技术说明书章节切片与现行制度作答，"
-                "必须保留关键型号、故障码、备件 SKU、金额、力矩/电压阈值和文档编号，严禁编造，控制在 180 字内。"
+                "必须保留关键型号、故障码、备件 SKU、金额、力矩/电压阈值和文档编号；"
+                "若所给证据未直接覆盖用户问题，必须诚实拒答并明确建议「转接人工客服或专属技术顾问核实」，严禁编造或推测，控制在 180 字内。"
             ),
             user_prompt=f"客户问题：{query}\n已通过 RBAC({role_level}) 与 ACTIVE 过滤的多跳图谱与千级切片证据：\n{context_blob}",
             trace_route="rag/graph-hybrid",
