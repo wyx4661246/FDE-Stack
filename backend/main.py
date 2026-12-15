@@ -49,10 +49,12 @@ from .doc_ingestion import (
     save_staging,
 )
 from .acd_router import execute_confirmed_action
+from .graph_enricher import enrich_knowledge_graph_if_needed, extract_triples_and_upsert
 from .graph_rag import (
     benchmark_inverted_index_vs_scan,
     get_inverted_index_engine_name,
     get_knowledge_graph_view,
+    get_node_evidence_chunks,
     search_kb_chunks,
 )
 from .knowledge_corpus import run_incremental_hash_sync, seed_enterprise_corpus_if_needed
@@ -125,6 +127,7 @@ async def request_trace_middleware(request: Request, call_next):
 init_db()
 seed_if_empty()
 seed_enterprise_corpus_if_needed()
+enrich_knowledge_graph_if_needed()
 load_studio_policies()
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -1452,9 +1455,51 @@ def list_kb_chunks(
     return {"ok": True, "total": total, "items": items}
 
 
+class GraphExtractPayload(BaseModel):
+    text: str
+    source_title: str = "现场运维纪要"
+    acl_level: str = "L2"
+
+
 @app.get("/api/kb/graph")
-def api_kb_graph(focus_id: str = "", entity_type: str = "all", role_level: str = "L4"):
-    return get_knowledge_graph_view(focus_id=focus_id or None, entity_type=entity_type, role_level=role_level)
+def api_kb_graph(
+    focus_id: str = "",
+    entity_type: str = "all",
+    role_level: str = "L4",
+    mode: str = "full",
+    max_hops: int = 2,
+):
+    return get_knowledge_graph_view(
+        focus_id=focus_id or None,
+        entity_type=entity_type,
+        role_level=role_level,
+        mode=mode,
+        max_hops=max_hops,
+    )
+
+
+@app.get("/api/kb/graph/node/{node_id}/evidence")
+def api_kb_graph_node_evidence(node_id: str, role_level: str = "L4", limit: int = 6):
+    return get_node_evidence_chunks(node_id=node_id, role_level=role_level, limit=limit)
+
+
+@app.post("/api/kb/graph/extract")
+async def api_kb_graph_extract(payload: GraphExtractPayload):
+    res = await extract_triples_and_upsert(
+        text=payload.text,
+        source_title=payload.source_title,
+        acl_level=payload.acl_level,
+    )
+    if res.get("ok"):
+        record_span(
+            f"kgext-{uuid.uuid4().hex[:8]}",
+            "/api/kb/graph/extract",
+            "LiveGraphExtractor",
+            "OK",
+            res.get("latency_ms", 0),
+            detail=f"实时抽取 {res.get('new_entity_count',0)} 新实体 / {res.get('edge_count',0)} 边 -> 图谱总数 {res.get('total_entities')}/{res.get('total_edges')}",
+        )
+    return res
 
 
 @app.post("/api/kb/incremental-sync")

@@ -705,124 +705,917 @@ async function loadKnowledge() {
 }
 
 const KG_COLORS = {
-  Product: "#1677ff",
-  Component: "#0891b2",
-  FaultCode: "#e11d48",
-  SparePart: "#d97706",
-  Order: "#059669",
-  Policy: "#7c3aed",
-  Manual: "#475569",
-  IndustryApp: "#0d9488",
-  ConfidentialDoc: "#991b1b",
+  Product: "#38bdf8",
+  Component: "#06b6d4",
+  FaultCode: "#fb7185",
+  SparePart: "#f59e0b",
+  Order: "#10b981",
+  Policy: "#a78bfa",
+  Manual: "#94a3b8",
+  IndustryApp: "#2dd4bf",
+  RegisterParam: "#f472b6",
+  DiagCase: "#fb923c",
+  DomainConcept: "#facc15",
+  ConfidentialDoc: "#ef4444",
 };
 
-async function loadKnowledgeGraph(focusId = "") {
-  const url = focusId ? `/api/kb/graph?focus_id=${encodeURIComponent(focusId)}` : "/api/kb/graph";
-  const g = await api(url);
+const KG_COMM_ANCHORS = {
+  drive_core: { x: -240, y: -120, color: "#38bdf8", label: "变频驱动核心网" },
+  servo_motion: { x: -210, y: 170, color: "#818cf8", label: "伺服精密运控与PLC" },
+  fault_fmea: { x: 40, y: -155, color: "#f43f5e", label: "FMEA 故障树与备件链" },
+  erp_policy: { x: 55, y: 175, color: "#a78bfa", label: "ERP 订单质保与制度" },
+  industry_scene: { x: 255, y: -15, color: "#34d399", label: "行业产线与现场工单" },
+  ict_corpus: { x: 440, y: 40, color: "#facc15", label: "开源工控 & ICT 知识网" },
+};
+
+const KG_EXT_PRESETS = {
+  ningde: {
+    title: "宁德锂电三期涂布机 E12 应急改造纪要",
+    text: "宁德锂电三期极片涂布产线的 INV-75K-PRO 变频主机在高湿环境下偶发 E12 输出缺相报警，现场核查发现 M8 主回路铜排未按 18.0 N·m 复紧且霍尔电流板受潮。更换原厂备件 SP-CUR-HALL 并读取 d00.04 输出相电流校验平衡后恢复投运，该案例纳入 24 个月质保预防性维保规范。",
+  },
+  semicon: {
+    title: "半导体 12 寸晶圆搬运线 EtherCAT 抖动调优纪要",
+    text: "上海晶圆洁净搬运产线的 PLC-X500-PRO 与 SRV-15K-A 在 32 轴联动时出现 E17 EtherCAT 通讯超时丢帧，使用示波器排查发现屏蔽网未 360° 压接接地。更换原厂总线子卡 SP-ECAT-PHY 并锁定分布式时钟 DC-250μs 与 0x6040 CiA402 状态机后稳定运行。",
+  },
+  储能: {
+    title: "储能 PCS 直流母线高压放电与抗晃电安全红线",
+    text: "针对光伏储能变流站配电的 INV-160K-HV 高压工程型变频主机，现场维保前必须严格执行断电等待 ≥10 分钟并实测直流母线 d00.02 <36V DC 安全红线，同时开启 P08.30 瞬停不停防晃电功能，预防 E07 母线欠压与 E05 电容击穿（关联备件 SP-CAP-1100V）。",
+  },
+};
+
+let kgState = {
+  mode: "full",
+  maxHops: 2,
+  focusId: "",
+  activeNodeId: "",
+  hiddenTypes: new Set(),
+  isolatedType: null,
+  darkMode: true,
+  physicsPaused: false,
+  highlightNewIds: new Set(),
+  inspTab: "rel",
+};
+
+class ForceGraphEngine {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.nodes = [];
+    this.nodeMap = new Map();
+    this.edges = [];
+    this.adj = new Map();
+    this.w = 800;
+    this.h = 600;
+    this.cam = { x: 0, y: 0, scale: 0.72, tx: 0, ty: 0, tScale: 0.72 };
+    this.hoverId = null;
+    this.activeId = null;
+    this.dragNode = null;
+    this.isPanning = false;
+    this.panStart = { x: 0, y: 0, cx: 0, cy: 0 };
+    this.downPos = { x: 0, y: 0 };
+    this.energy = 0;
+    this.tickCount = 0;
+    this.rafId = null;
+    this.onSelectNode = null;
+    this.onDblClickNode = null;
+    this._bindEvents();
+    this.resize();
+    this._startLoop();
+  }
+
+  resize() {
+    if (!this.canvas || !this.canvas.parentElement) return;
+    const rect = this.canvas.parentElement.getBoundingClientRect();
+    if (rect.width < 40 || rect.height < 40) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.w = rect.width;
+    this.h = rect.height;
+    this.canvas.width = Math.round(rect.width * dpr);
+    this.canvas.height = Math.round(rect.height * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  screenToWorld(sx, sy) {
+    return {
+      x: (sx - this.w / 2) / this.cam.scale + this.cam.x,
+      y: (sy - this.h / 2) / this.cam.scale + this.cam.y,
+    };
+  }
+
+  worldToScreen(wx, wy) {
+    return {
+      x: (wx - this.cam.x) * this.cam.scale + this.w / 2,
+      y: (wy - this.cam.y) * this.cam.scale + this.h / 2,
+    };
+  }
+
+  setData(g, activeId) {
+    const rawNodes = g.nodes || [];
+    const rawEdges = g.edges || [];
+    const isEgo = g.mode === "ego";
+
+    const commIndex = {};
+    this.nodes = rawNodes.map((n, i) => {
+      const deg = n.degree || 1;
+      const comm = n.community || "drive_core";
+      commIndex[comm] = (commIndex[comm] || 0) + 1;
+      const ci = commIndex[comm];
+      const anc = KG_COMM_ANCHORS[comm] || { x: 0, y: 0 };
+      const golden = ci * 2.3999632;
+      let ix, iy;
+      if (isEgo) {
+        const d = n.depth || 0;
+        const rad = d === 0 ? 0 : d === 1 ? 130 + (i % 4) * 20 : d === 2 ? 265 + (i % 5) * 22 : 385 + (i % 6) * 20;
+        const ang = (i / Math.max(1, rawNodes.length)) * Math.PI * 2 + d * 0.7;
+        ix = Math.cos(ang) * rad;
+        iy = Math.sin(ang) * rad;
+      } else {
+        const spread = comm === "ict_corpus" ? Math.sqrt(ci) * 24 : Math.sqrt(ci) * 21;
+        ix = anc.x + Math.cos(golden) * spread;
+        iy = anc.y + Math.sin(golden) * spread;
+      }
+      const radius = isEgo && n.depth === 0 ? 15 : Math.min(13.5, Math.max(4.8, 4.4 + Math.sqrt(deg) * 1.15));
+      return {
+        ...n,
+        x: ix,
+        y: iy,
+        vx: 0,
+        vy: 0,
+        r: radius,
+        shortName: this._shortLabel(n.name),
+      };
+    });
+
+    this.nodeMap = new Map(this.nodes.map((n) => [n.id, n]));
+    this.edges = rawEdges.filter((e) => this.nodeMap.has(e.src_id) && this.nodeMap.has(e.dst_id));
+    this.adj = new Map();
+    this.nodes.forEach((n) => this.adj.set(n.id, new Set()));
+    this.edges.forEach((e) => {
+      this.adj.get(e.src_id)?.add(e.dst_id);
+      this.adj.get(e.dst_id)?.add(e.src_id);
+    });
+
+    this.activeId = activeId && this.nodeMap.has(activeId) ? activeId : (this.nodes[0]?.id || null);
+    this.energy = 1.0;
+
+    // Fast synchronous warmup so constellation is settled & gorgeous on frame 1!
+    const warmupSteps = this.nodes.length > 200 ? 95 : 130;
+    for (let s = 0; s < warmupSteps; s++) {
+      this._stepPhysics(isEgo, Math.max(0.18, 1 - s / warmupSteps));
+    }
+    this.energy = 0.25;
+    this.resize();
+    this.fitView(true);
+  }
+
+  _shortLabel(name) {
+    let s = String(name || "").split(" (")[0].replace(/^DOC-[A-Z]+-\d+-\d+\s*·\s*/, "").replace(/^工单#[A-Z0-9]+\s*·\s*/, "");
+    return s.length > 14 ? s.slice(0, 14) + "…" : s;
+  }
+
+  _isNodeVisible(n) {
+    if (kgState.isolatedType) return n.entity_type === kgState.isolatedType;
+    return !kgState.hiddenTypes.has(n.entity_type);
+  }
+
+  _stepPhysics(isEgo, alpha = 0.5) {
+    const nodes = this.nodes;
+    const N = nodes.length;
+    if (!N) return;
+
+    // 1. Spatial-grid hashed O(N) pairwise repulsion
+    const cellSize = isEgo ? 95 : 78;
+    const grid = new Map();
+    for (let i = 0; i < N; i++) {
+      const n = nodes[i];
+      const gx = Math.floor(n.x / cellSize);
+      const gy = Math.floor(n.y / cellSize);
+      const key = gx * 73856093 ^ gy * 19349663;
+      let bucket = grid.get(key);
+      if (!bucket) {
+        bucket = [];
+        grid.set(key, bucket);
+      }
+      bucket.push(n);
+    }
+
+    const repulseK = isEgo ? 620 : 420;
+    for (let i = 0; i < N; i++) {
+      const a = nodes[i];
+      const gx = Math.floor(a.x / cellSize);
+      const gy = Math.floor(a.y / cellSize);
+      for (let dxCell = -1; dxCell <= 1; dxCell++) {
+        for (let dyCell = -1; dyCell <= 1; dyCell++) {
+          const bucket = grid.get(((gx + dxCell) * 73856093) ^ ((gy + dyCell) * 19349663));
+          if (!bucket) continue;
+          for (let j = 0; j < bucket.length; j++) {
+            const b = bucket[j];
+            if (b === a) continue;
+            let dx = a.x - b.x;
+            let dy = a.y - b.y;
+            let d2 = dx * dx + dy * dy;
+            if (d2 < 0.01) {
+              dx = (Math.random() - 0.5) * 2;
+              dy = (Math.random() - 0.5) * 2;
+              d2 = dx * dx + dy * dy;
+            }
+            const dist = Math.sqrt(d2);
+            const minGap = a.r + b.r + (isEgo ? 14 : 9);
+            if (dist < cellSize * 1.45) {
+              let f = (repulseK / (d2 + 45)) * alpha;
+              if (dist < minGap) f += ((minGap - dist) * 0.28);
+              a.vx += (dx / dist) * f;
+              a.vy += (dy / dist) * f;
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Spring edge attraction
+    for (let i = 0; i < this.edges.length; i++) {
+      const e = this.edges[i];
+      const s = this.nodeMap.get(e.src_id);
+      const t = this.nodeMap.get(e.dst_id);
+      if (!s || !t) continue;
+      const dx = t.x - s.x;
+      const dy = t.y - s.y;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      const sameComm = s.community === t.community;
+      const targetLen = isEgo ? 115 : sameComm ? 58 : 145;
+      const k = (sameComm ? 0.022 : 0.008) * alpha;
+      const f = (dist - targetLen) * k;
+      const fx = (dx / dist) * f;
+      const fy = (dy / dist) * f;
+      s.vx += fx;
+      s.vy += fy;
+      t.vx -= fx;
+      t.vy -= fy;
+    }
+
+    // 3. Community centroid gravity (keeps 6 constellations cohesive & readable!)
+    for (let i = 0; i < N; i++) {
+      const n = nodes[i];
+      if (n === this.dragNode) {
+        n.vx = 0;
+        n.vy = 0;
+        continue;
+      }
+      if (isEgo) {
+        if (n.depth === 0) {
+          n.vx += (0 - n.x) * 0.14 * alpha;
+          n.vy += (0 - n.y) * 0.14 * alpha;
+        } else {
+          n.vx += (0 - n.x) * 0.004 * alpha;
+          n.vy += (0 - n.y) * 0.004 * alpha;
+        }
+      } else {
+        const anc = KG_COMM_ANCHORS[n.community] || { x: 0, y: 0 };
+        n.vx += (anc.x - n.x) * 0.018 * alpha;
+        n.vy += (anc.y - n.y) * 0.018 * alpha;
+      }
+      n.vx *= 0.78;
+      n.vy *= 0.78;
+      const maxV = 18;
+      const spd = Math.hypot(n.vx, n.vy);
+      if (spd > maxV) {
+        n.vx = (n.vx / spd) * maxV;
+        n.vy = (n.vy / spd) * maxV;
+      }
+      n.x += n.vx;
+      n.y += n.vy;
+    }
+  }
+
+  fitView(instant = false) {
+    const vis = this.nodes.filter((n) => this._isNodeVisible(n));
+    const list = vis.length ? vis : this.nodes;
+    if (!list.length) return;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const n of list) {
+      if (n.x < minX) minX = n.x;
+      if (n.x > maxX) maxX = n.x;
+      if (n.y < minY) minY = n.y;
+      if (n.y > maxY) maxY = n.y;
+    }
+    const pad = 75;
+    const bw = Math.max(220, maxX - minX + pad * 2);
+    const bh = Math.max(200, maxY - minY + pad * 2);
+    const scale = Math.min(1.65, Math.max(0.28, Math.min(this.w / bw, this.h / bh) * 0.94));
+    this.cam.tx = (minX + maxX) / 2;
+    this.cam.ty = (minY + maxY) / 2;
+    this.cam.tScale = scale;
+    if (instant) {
+      this.cam.x = this.cam.tx;
+      this.cam.y = this.cam.ty;
+      this.cam.scale = this.cam.tScale;
+    }
+  }
+
+  flyToNode(nodeId, targetZoom = 1.45) {
+    const n = this.nodeMap.get(nodeId);
+    if (!n) return;
+    this.activeId = nodeId;
+    this.cam.tx = n.x;
+    this.cam.ty = n.y;
+    this.cam.tScale = Math.max(this.cam.tScale, targetZoom);
+  }
+
+  zoomBy(factor, cx = this.w / 2, cy = this.h / 2) {
+    const before = this.screenToWorld(cx, cy);
+    this.cam.tScale = Math.min(3.5, Math.max(0.22, this.cam.tScale * factor));
+    this.cam.scale = this.cam.tScale;
+    const after = this.screenToWorld(cx, cy);
+    this.cam.x += before.x - after.x;
+    this.cam.y += before.y - after.y;
+    this.cam.tx = this.cam.x;
+    this.cam.ty = this.cam.y;
+  }
+
+  _hitTest(sx, sy) {
+    const w = this.screenToWorld(sx, sy);
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = this.nodes.length - 1; i >= 0; i--) {
+      const n = this.nodes[i];
+      if (!this._isNodeVisible(n)) continue;
+      const hitR = Math.max(n.r + 5, 10 / this.cam.scale);
+      const d = Math.hypot(w.x - n.x, w.y - n.y);
+      if (d <= hitR && d < bestDist) {
+        best = n;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  _bindEvents() {
+    const c = this.canvas;
+    const getPos = (e) => {
+      const rect = c.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    };
+
+    c.addEventListener("mousemove", (e) => {
+      const p = getPos(e);
+      if (this.dragNode) {
+        const w = this.screenToWorld(p.x, p.y);
+        this.dragNode.x = w.x;
+        this.dragNode.y = w.y;
+        this.energy = Math.max(this.energy, 0.32);
+        return;
+      }
+      if (this.isPanning) {
+        const dx = (p.x - this.panStart.x) / this.cam.scale;
+        const dy = (p.y - this.panStart.y) / this.cam.scale;
+        this.cam.x = this.panStart.cx - dx;
+        this.cam.y = this.panStart.cy - dy;
+        this.cam.tx = this.cam.x;
+        this.cam.ty = this.cam.y;
+        return;
+      }
+      const hit = this._hitTest(p.x, p.y);
+      this.hoverId = hit ? hit.id : null;
+      c.style.cursor = hit ? "pointer" : "grab";
+    });
+
+    c.addEventListener("mousedown", (e) => {
+      const p = getPos(e);
+      this.downPos = p;
+      const hit = this._hitTest(p.x, p.y);
+      if (hit) {
+        this.dragNode = hit;
+        this.activeId = hit.id;
+        c.style.cursor = "grabbing";
+      } else {
+        this.isPanning = true;
+        this.panStart = { x: p.x, y: p.y, cx: this.cam.x, cy: this.cam.y };
+      }
+    });
+
+    window.addEventListener("mouseup", (e) => {
+      if (this.dragNode) {
+        const rect = c.getBoundingClientRect();
+        const moved = Math.hypot(e.clientX - rect.left - this.downPos.x, e.clientY - rect.top - this.downPos.y);
+        const clicked = this.dragNode;
+        this.dragNode = null;
+        if (moved < 6 && this.onSelectNode) {
+          this.onSelectNode(clicked.id);
+        }
+      }
+      this.isPanning = false;
+    });
+
+    c.addEventListener("dblclick", (e) => {
+      const p = getPos(e);
+      const hit = this._hitTest(p.x, p.y);
+      if (hit && this.onDblClickNode) {
+        this.onDblClickNode(hit.id);
+      }
+    });
+
+    c.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        const p = getPos(e);
+        const factor = e.deltaY < 0 ? 1.14 : 0.88;
+        this.zoomBy(factor, p.x, p.y);
+      },
+      { passive: false }
+    );
+  }
+
+  _startLoop() {
+    const loop = () => {
+      this.tickCount += 1;
+      // Smooth camera interpolation
+      this.cam.x += (this.cam.tx - this.cam.x) * 0.14;
+      this.cam.y += (this.cam.ty - this.cam.y) * 0.14;
+      this.cam.scale += (this.cam.tScale - this.cam.scale) * 0.14;
+
+      if (!kgState.physicsPaused && this.energy > 0.015) {
+        this._stepPhysics(kgState.mode === "ego", this.energy);
+        this.energy *= this.dragNode ? 0.98 : 0.94;
+      }
+      this._render();
+      this.rafId = requestAnimationFrame(loop);
+    };
+    this.rafId = requestAnimationFrame(loop);
+  }
+
+  _render() {
+    const ctx = this.ctx;
+    const W = this.w;
+    const H = this.h;
+    const dark = kgState.darkMode;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // 1. Subtle Blueprint Engineering Dot Grid
+    const gridStep = Math.max(24, 42 * this.cam.scale);
+    const ox = ((-this.cam.x * this.cam.scale + W / 2) % gridStep + gridStep) % gridStep;
+    const oy = ((-this.cam.y * this.cam.scale + H / 2) % gridStep + gridStep) % gridStep;
+    ctx.fillStyle = dark ? "rgba(148, 163, 184, 0.11)" : "rgba(15, 23, 42, 0.07)";
+    for (let x = ox; x < W; x += gridStep) {
+      for (let y = oy; y < H; y += gridStep) {
+        ctx.fillRect(x, y, 1.3, 1.3);
+      }
+    }
+
+    if (!this.nodes.length) return;
+
+    const spotId = this.hoverId || this.activeId;
+    const spotNeighbors = spotId ? this.adj.get(spotId) || new Set() : null;
+    const hasSpotlight = Boolean(this.hoverId) || kgState.mode === "ego" || Boolean(this.activeId);
+
+    // 2. Community Cluster Nebula Halos (Full Galaxy Mode)
+    if (kgState.mode === "full") {
+      const commStats = {};
+      for (const n of this.nodes) {
+        if (!this._isNodeVisible(n)) continue;
+        const c = n.community || "drive_core";
+        if (!commStats[c]) commStats[c] = { sx: 0, sy: 0, cnt: 0, nodes: [] };
+        commStats[c].sx += n.x;
+        commStats[c].sy += n.y;
+        commStats[c].cnt += 1;
+        commStats[c].nodes.push(n);
+      }
+      for (const [ck, st] of Object.entries(commStats)) {
+        if (st.cnt < 3) continue;
+        const cx = st.sx / st.cnt;
+        const cy = st.sy / st.cnt;
+        let maxD = 60;
+        for (const n of st.nodes) {
+          const d = Math.hypot(n.x - cx, n.y - cy);
+          if (d > maxD) maxD = Math.min(280, d);
+        }
+        const sc = this.worldToScreen(cx, cy);
+        const sr = (maxD + 28) * this.cam.scale;
+        const meta = KG_COMM_ANCHORS[ck] || { color: "#38bdf8", label: ck };
+        const grad = ctx.createRadialGradient(sc.x, sc.y, sr * 0.05, sc.x, sc.y, sr);
+        grad.addColorStop(0, meta.color + (dark ? "1e" : "18"));
+        grad.addColorStop(0.68, meta.color + (dark ? "0a" : "08"));
+        grad.addColorStop(1, meta.color + "00");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, sr, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cluster header label at top of nebula
+        ctx.font = "700 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.fillStyle = dark ? meta.color + "cc" : meta.color;
+        ctx.textAlign = "center";
+        ctx.fillText(`${meta.label} · ${st.cnt}`, sc.x, sc.y - sr * 0.72);
+      }
+    }
+
+    // 3. Curved Directed Edges + Animated Energy Pulses
+    const pulseT = (this.tickCount % 90) / 90;
+    const edgeLabelsToDraw = [];
+
+    for (let i = 0; i < this.edges.length; i++) {
+      const e = this.edges[i];
+      const s = this.nodeMap.get(e.src_id);
+      const t = this.nodeMap.get(e.dst_id);
+      if (!s || !t || !this._isNodeVisible(s) || !this._isNodeVisible(t)) continue;
+
+      const isHl = spotId && (e.src_id === spotId || e.dst_id === spotId);
+      const isNewEdge = kgState.highlightNewIds.has(e.src_id) || kgState.highlightNewIds.has(e.dst_id);
+      const ps = this.worldToScreen(s.x, s.y);
+      const pt = this.worldToScreen(t.x, t.y);
+      if (
+        (ps.x < -60 && pt.x < -60) ||
+        (ps.x > W + 60 && pt.x > W + 60) ||
+        (ps.y < -60 && pt.y < -60) ||
+        (ps.y > H + 60 && pt.y > H + 60)
+      ) {
+        continue;
+      }
+
+      // Gentle quadratic bezier curve
+      const mx = (ps.x + pt.x) / 2;
+      const my = (ps.y + pt.y) / 2;
+      const dx = pt.x - ps.x;
+      const dy = pt.y - ps.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const curve = Math.min(26, dist * 0.12) * ((i % 2 === 0 ? 1 : -1));
+      const cpx = mx - (dy / dist) * curve;
+      const cpy = my + (dx / dist) * curve;
+
+      ctx.beginPath();
+      ctx.moveTo(ps.x, ps.y);
+      ctx.quadraticCurveTo(cpx, cpy, pt.x, pt.y);
+
+      if (isNewEdge) {
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 2.2;
+      } else if (isHl) {
+        const col = KG_COLORS[s.entity_type] || "#38bdf8";
+        ctx.strokeStyle = dark ? col : "#2563eb";
+        ctx.lineWidth = 1.9;
+      } else {
+        const dimAlpha = this.hoverId ? (dark ? 0.05 : 0.08) : (dark ? 0.16 : 0.22);
+        ctx.strokeStyle = dark ? `rgba(148, 163, 184, ${dimAlpha})` : `rgba(100, 116, 139, ${dimAlpha})`;
+        ctx.lineWidth = 0.85;
+      }
+      ctx.stroke();
+
+      // Animated energy pulse + arrowhead + edge label on spotlighted / new edges!
+      if (isHl || isNewEdge) {
+        const u = pulseT;
+        const px = (1 - u) * (1 - u) * ps.x + 2 * (1 - u) * u * cpx + u * u * pt.x;
+        const py = (1 - u) * (1 - u) * ps.y + 2 * (1 - u) * u * cpy + u * u * pt.y;
+        ctx.fillStyle = isNewEdge ? "#fef08a" : (dark ? "#e0f2fe" : "#2563eb");
+        ctx.beginPath();
+        ctx.arc(px, py, 2.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp arrowhead near target node perimeter
+        const tr = Math.max(4, t.r * this.cam.scale) + 4;
+        const angle = Math.atan2(pt.y - cpy, pt.x - cpx);
+        const ax = pt.x - Math.cos(angle) * tr;
+        const ay = pt.y - Math.sin(angle) * tr;
+        ctx.fillStyle = isNewEdge ? "#facc15" : (dark ? "#7dd3fc" : "#2563eb");
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(ax - Math.cos(angle - 0.42) * 6.5, ay - Math.sin(angle - 0.42) * 6.5);
+        ctx.lineTo(ax - Math.cos(angle + 0.42) * 6.5, ay - Math.sin(angle + 0.42) * 6.5);
+        ctx.closePath();
+        ctx.fill();
+
+        if (dist > 64 && edgeLabelsToDraw.length < 8) {
+          const lx = 0.25 * ps.x + 0.5 * cpx + 0.25 * pt.x;
+          const ly = 0.25 * ps.y + 0.5 * cpy + 0.25 * pt.y;
+          edgeLabelsToDraw.push({ x: lx, y: ly, text: (e.rel_label || e.rel_type).slice(0, 7) });
+        }
+      }
+    }
+
+    // 4. Nodes with Glow Rings & Degree-Scaled Sizes
+    const visibleNodes = [];
+    for (let i = 0; i < this.nodes.length; i++) {
+      const n = this.nodes[i];
+      if (!this._isNodeVisible(n)) continue;
+      const sc = this.worldToScreen(n.x, n.y);
+      if (sc.x < -30 || sc.x > W + 30 || sc.y < -30 || sc.y > H + 30) continue;
+      visibleNodes.push({ n, sc });
+    }
+
+    for (const { n, sc } of visibleNodes) {
+      const col = KG_COLORS[n.entity_type] || "#38bdf8";
+      const isAct = n.id === this.activeId;
+      const isHov = n.id === this.hoverId;
+      const isNew = kgState.highlightNewIds.has(n.id);
+      const isNbr = spotNeighbors && spotNeighbors.has(n.id);
+      const dimmed = this.hoverId && !isHov && !isNbr && !isAct && !isNew;
+      const r = Math.max(3.2, n.r * Math.min(1.35, Math.max(0.68, this.cam.scale)));
+
+      ctx.save();
+      ctx.globalAlpha = dimmed ? 0.18 : 1.0;
+
+      // Outer pulse halo for Active / Hovered / Newly LLM-Extracted nodes
+      if (isAct || isHov || isNew) {
+        const pulseR = r + 6 + Math.sin(this.tickCount * 0.1) * 2.5;
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, pulseR, 0, Math.PI * 2);
+        ctx.fillStyle = (isNew ? "#facc15" : col) + "33";
+        ctx.fill();
+        ctx.strokeStyle = isNew ? "#facc15" : col;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      } else if (n.degree >= 16 && dark) {
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, r + 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = col + "22";
+        ctx.fill();
+      }
+
+      // Main jewel node circle
+      ctx.beginPath();
+      ctx.arc(sc.x, sc.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.lineWidth = isAct || isHov ? 2.4 : 1.2;
+      ctx.strokeStyle = dark ? "#0f172a" : "#ffffff";
+      ctx.stroke();
+
+      // Inner specular highlight dot for hub nodes
+      if (r >= 6.5) {
+        ctx.beginPath();
+        ctx.arc(sc.x - r * 0.28, sc.y - r * 0.28, r * 0.24, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,255,255,0.45)";
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 5. Non-Overlapping Smart LOD Labels (Collision-Checked Bounding Boxes!)
+    const placedBoxes = [];
+    const canPlace = (x, y, w, h) => {
+      for (let i = 0; i < placedBoxes.length; i++) {
+        const b = placedBoxes[i];
+        if (x < b.x + b.w + 4 && x + w + 4 > b.x && y < b.y + b.h + 3 && y + h + 3 > b.y) {
+          return false;
+        }
+      }
+      placedBoxes.push({ x, y, w, h });
+      return true;
+    };
+
+    // Draw prioritized node labels: Active/Hover -> New -> 1-Hop Neighbors -> Top Hubs
+    const labelCandidates = visibleNodes
+      .map(({ n, sc }) => {
+        const isAct = n.id === this.activeId;
+        const isHov = n.id === this.hoverId;
+        const isNew = kgState.highlightNewIds.has(n.id);
+        const isNbr = spotNeighbors && spotNeighbors.has(n.id);
+        let prio = n.degree || 0;
+        if (isAct) prio += 10000;
+        if (isHov) prio += 9000;
+        if (isNew) prio += 8000;
+        if (isNbr) prio += 2000;
+        return { n, sc, prio, isAct, isHov, isNew, isNbr };
+      })
+      .sort((a, b) => b.prio - a.prio);
+
+    const maxLabels = this.cam.scale > 1.5 ? 75 : this.cam.scale > 1.0 ? 42 : 24;
+    let drawnLabels = 0;
+    for (const item of labelCandidates) {
+      if (drawnLabels >= maxLabels && !item.isAct && !item.isHov && !item.isNew) break;
+      if (this.hoverId && !item.isHov && !item.isNbr && !item.isAct && !item.isNew) continue;
+      if (!item.isAct && !item.isHov && !item.isNew && !item.isNbr && this.cam.scale < 0.85 && item.n.degree < 7) continue;
+
+      const text = item.n.shortName;
+      const fontSize = item.isAct || item.isHov ? 11.5 : 10;
+      ctx.font = `${item.isAct || item.isHov ? 800 : 600} ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      const tw = ctx.measureText(text).width + 10;
+      const th = fontSize + 6;
+      const r = Math.max(4, item.n.r * Math.min(1.35, Math.max(0.68, this.cam.scale)));
+      const bx = item.sc.x - tw / 2;
+      const by = item.sc.y + r + 4;
+
+      if (!item.isAct && !item.isHov && !canPlace(bx, by, tw, th)) continue;
+      if (item.isAct || item.isHov) placedBoxes.push({ x: bx, y: by, w: tw, h: th });
+
+      ctx.fillStyle = item.isAct || item.isHov
+        ? (dark ? "rgba(15, 23, 42, 0.94)" : "rgba(255, 255, 255, 0.96)")
+        : (dark ? "rgba(15, 23, 42, 0.78)" : "rgba(255, 255, 255, 0.88)");
+      ctx.strokeStyle = item.isNew
+        ? "#facc15"
+        : item.isAct || item.isHov
+        ? (KG_COLORS[item.n.entity_type] || "#38bdf8")
+        : (dark ? "rgba(148, 163, 184, 0.25)" : "rgba(148, 163, 184, 0.4)");
+      ctx.lineWidth = item.isAct || item.isHov ? 1.3 : 0.8;
+
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw, th, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = dark ? "#f8fafc" : "#0f172a";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, item.sc.x, by + th / 2 + 0.5);
+      drawnLabels += 1;
+    }
+
+    // 6. Edge Relation Pills (strictly collision-checked against node labels!)
+    ctx.font = "700 9.5px -apple-system, BlinkMacSystemFont, sans-serif";
+    for (const el of edgeLabelsToDraw) {
+      const tw = ctx.measureText(el.text).width + 8;
+      const th = 15;
+      const bx = el.x - tw / 2;
+      const by = el.y - th / 2;
+      if (!canPlace(bx, by, tw, th)) continue;
+      ctx.fillStyle = dark ? "rgba(30, 41, 59, 0.92)" : "rgba(239, 246, 255, 0.95)";
+      ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.5)" : "rgba(37, 99, 235, 0.35)";
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw, th, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = dark ? "#7dd3fc" : "#1d4ed8";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(el.text, el.x, el.y + 0.5);
+    }
+  }
+}
+
+let kgEngine = null;
+
+function ensureKgEngine() {
+  const canvas = $("#kg-canvas-stage");
+  if (!canvas) return null;
+  if (!kgEngine) {
+    kgEngine = new ForceGraphEngine(canvas);
+    kgEngine.onSelectNode = (nid) => {
+      kgState.activeNodeId = nid;
+      if (kgCurrentData) renderKgInspector(kgCurrentData, nid);
+    };
+    kgEngine.onDblClickNode = (nid) => {
+      kgState.mode = "ego";
+      syncKgModeButtons();
+      loadKnowledgeGraph(nid, "ego", kgState.maxHops);
+    };
+    if (window.ResizeObserver && canvas.parentElement) {
+      new ResizeObserver(() => {
+        if (kgEngine) {
+          kgEngine.resize();
+          if (kgEngine.nodes.length) kgEngine.fitView(true);
+        }
+      }).observe(canvas.parentElement);
+    }
+  }
+  return kgEngine;
+}
+
+function syncKgModeButtons() {
+  $$("#kg-mode-seg .kg-seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.kgMode === kgState.mode));
+  $$("#kg-hop-seg .kg-seg-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.kgHop) === kgState.maxHops));
+}
+
+function renderKgTypeFilterBar(g) {
+  const bar = $("#kg-type-bar");
+  if (!bar) return;
+  const counts = {};
+  (g.nodes || []).forEach((n) => {
+    counts[n.entity_type] = (counts[n.entity_type] || 0) + 1;
+  });
+  const labels = g.type_labels || {};
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  bar.innerHTML =
+    `<span style="font-size:11px;color:var(--ink-3);font-weight:700;margin-right:2px;">本体筛选 (${entries.length} 类)：</span>` +
+    entries
+      .map(([et, cnt]) => {
+        const col = KG_COLORS[et] || "#38bdf8";
+        const isIso = kgState.isolatedType === et;
+        const isDim = kgState.isolatedType ? !isIso : kgState.hiddenTypes.has(et);
+        return `<button class="kg-type-pill ${isIso ? "isolated" : ""} ${isDim ? "dimmed" : ""}" data-kg-type="${esc(et)}" title="单击切换显隐 · 双击仅看此类">
+          <i class="kg-dot" style="background:${col};margin-right:0;"></i>${esc(labels[et] || et)} <span class="mono" style="opacity:0.75;">${cnt}</span>
+        </button>`;
+      })
+      .join("") +
+    (kgState.hiddenTypes.size || kgState.isolatedType
+      ? `<button class="btn btn-ghost btn-xs" id="btn-kg-reset-types" style="padding:2px 8px;font-size:10.5px;">重置筛选</button>`
+      : "");
+
+  $$("[data-kg-type]", bar).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const et = btn.dataset.kgType;
+      if (kgState.isolatedType === et) {
+        kgState.isolatedType = null;
+      } else if (kgState.hiddenTypes.has(et)) {
+        kgState.hiddenTypes.delete(et);
+      } else {
+        kgState.hiddenTypes.add(et);
+      }
+      renderKgTypeFilterBar(g);
+    });
+    btn.addEventListener("dblclick", () => {
+      const et = btn.dataset.kgType;
+      kgState.hiddenTypes.clear();
+      kgState.isolatedType = kgState.isolatedType === et ? null : et;
+      renderKgTypeFilterBar(g);
+      if (kgEngine) kgEngine.fitView();
+    });
+  });
+  if ($("#btn-kg-reset-types")) {
+    $("#btn-kg-reset-types").addEventListener("click", () => {
+      kgState.hiddenTypes.clear();
+      kgState.isolatedType = null;
+      renderKgTypeFilterBar(g);
+      if (kgEngine) kgEngine.fitView();
+    });
+  }
+}
+
+function renderKgCommunityLegend(g) {
+  const box = $("#kg-comm-legend");
+  if (!box) return;
+  const comms = g.communities || KG_COMM_ANCHORS;
+  box.innerHTML = Object.entries(comms)
+    .map(([, m]) => `<span><i class="kg-dot" style="background:${m.color};"></i>${esc(m.label)}</span>`)
+    .join("");
+}
+
+async function loadKnowledgeGraph(focusId = "", mode = null, maxHops = null) {
+  if (mode) kgState.mode = mode;
+  else if (focusId && mode === null) kgState.mode = "ego";
+  else if (!focusId && mode === null) kgState.mode = "full";
+  if (maxHops) kgState.maxHops = Number(maxHops);
+  kgState.focusId = focusId || "";
+  syncKgModeButtons();
+
+  const qs = new URLSearchParams({
+    mode: kgState.mode,
+    max_hops: String(kgState.maxHops),
+  });
+  if (focusId) qs.set("focus_id", focusId);
+  const g = await api(`/api/kb/graph?${qs.toString()}`);
   kgCurrentData = g;
 
   const sel = $("#kg-focus-sel");
   if (sel && g.focus_options) {
     sel.innerHTML =
-      `<option value="">— 选择实体聚焦 2 跳子图 —</option>` +
+      `<option value="">— 选择核心实体下钻多跳子图 —</option>` +
       g.focus_options
-        .map((o) => `<option value="${esc(o.id)}" ${o.id === focusId ? "selected" : ""}>[${esc(o.entity_type)}] ${esc(o.name.slice(0, 34))}</option>`)
+        .map((o) => `<option value="${esc(o.id)}" ${o.id === focusId ? "selected" : ""}>[${esc((g.type_labels && g.type_labels[o.entity_type]) || o.entity_type)}] ${esc(o.name.slice(0, 30))}</option>`)
         .join("");
   }
 
-  renderSvgGraph(g, focusId || (g.nodes[0] ? g.nodes[0].id : ""));
-}
-
-function renderSvgGraph(g, activeNodeId) {
-  const svg = $("#kg-svg-stage");
-  if (!svg) return;
-  const nodes = (g.nodes || []).slice(0, 16);
-  const nodeSet = new Set(nodes.map((n) => n.id));
-  const edges = (g.edges || []).filter((e) => nodeSet.has(e.src_id) && nodeSet.has(e.dst_id));
-
-  // Radial concentric layout with safe bottom padding above legend
-  const cx = 380, cy = 192;
-  const byDepth = { 0: [], 1: [], 2: [] };
-  nodes.forEach((n) => {
-    const d = Math.min(2, n.depth || 0);
-    byDepth[d].push(n);
-  });
-
-  const pos = {};
-  const placeRing = (arr, rx, ry, offsetAngle = -Math.PI / 2) => {
-    if (!arr.length) return;
-    if (arr.length === 1 && rx === 0) {
-      pos[arr[0].id] = { x: cx, y: cy };
-      return;
-    }
-    arr.forEach((n, i) => {
-      const ang = offsetAngle + (i / arr.length) * Math.PI * 2;
-      pos[n.id] = { x: cx + Math.cos(ang) * rx, y: cy + Math.sin(ang) * ry };
-    });
-  };
-  if (byDepth[0].length === 1) {
-    placeRing(byDepth[0], 0, 0);
-    placeRing(byDepth[1], 165, 102, -Math.PI / 2);
-    placeRing(byDepth[2], 305, 146, -Math.PI / 3);
-  } else {
-    placeRing(byDepth[0], 115, 70, -Math.PI / 2);
-    placeRing(byDepth[1], 285, 142, -Math.PI / 4);
-    placeRing(byDepth[2], 325, 152, 0);
+  if ($("#kg-live-badge")) {
+    $("#kg-live-badge").textContent = `总图 ${g.stats.total_entities} 实体 · ${g.stats.total_edges} 关系边 · 同屏 ${g.stats.shown_nodes}点/${g.stats.shown_edges}边 · ${g.latency_ms}ms`;
+  }
+  if ($("#kg-hud-stats")) {
+    $("#kg-hud-stats").textContent =
+      kgState.mode === "full"
+        ? `🌌 全景知识星图 · ${g.stats.shown_nodes} 实体 / ${g.stats.shown_edges} 有向边 · 6 社区聚簇 · ${g.latency_ms}ms`
+        : `🎯 ${kgState.maxHops}-Hop 递归子图 · ${g.stats.shown_nodes} 实体 / ${g.stats.shown_edges} 有向边 · ${g.latency_ms}ms`;
   }
 
-  let labeledCount = 0;
-  const edgeSvg = edges
-    .map((e) => {
-      const p1 = pos[e.src_id];
-      const p2 = pos[e.dst_id];
-      if (!p1 || !p2) return "";
-      const hl = e.src_id === activeNodeId || e.dst_id === activeNodeId;
-      const showLbl = hl && labeledCount < 6;
-      if (showLbl) labeledCount += 1;
-      const mx = p1.x * 0.42 + p2.x * 0.58;
-      const my = p1.y * 0.42 + p2.y * 0.58;
-      return `<g>
-        <line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}"
-          stroke="${hl ? "#1677ff" : "#b8cce8"}" stroke-width="${hl ? 2 : 1.1}" stroke-opacity="${hl ? 0.9 : 0.65}" marker-end="url(#kg-arrow${hl ? "-hl" : ""})" />
-        ${showLbl ? `<rect x="${(mx - 28).toFixed(1)}" y="${(my - 8).toFixed(1)}" width="56" height="15" rx="4" fill="#ffffff" stroke="#bdd7ff" stroke-width="0.8"/><text x="${mx.toFixed(1)}" y="${(my + 3).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="#1677ff">${esc(e.rel_label.slice(0, 6))}</text>` : ""}
-      </g>`;
-    })
-    .join("");
+  renderKgTypeFilterBar(g);
+  renderKgCommunityLegend(g);
 
-  const nodeSvg = nodes
-    .map((n) => {
-      const p = pos[n.id];
-      if (!p) return "";
-      const col = KG_COLORS[n.entity_type] || "#1677ff";
-      const isAct = n.id === activeNodeId;
-      const r = n.depth === 0 ? 17 : isAct ? 15 : 11;
-      const rawShort = n.name.split(" (")[0].replace(/^DOC-[A-Z]+-\d+-\d+\s*·\s*/, "");
-      const shortName = rawShort.length > 11 ? rawShort.slice(0, 11) + "…" : rawShort;
-      return `<g class="kg-node-g" data-kg-nid="${esc(n.id)}" style="cursor:pointer;">
-        ${isAct ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r + 6}" fill="${col}" fill-opacity="0.16" />` : ""}
-        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}" fill="${col}" stroke="#ffffff" stroke-width="2.5" />
-        <text x="${p.x.toFixed(1)}" y="${(p.y + r + 13).toFixed(1)}" text-anchor="middle" font-size="${isAct ? 11 : 10}" font-weight="${isAct ? 800 : 600}" fill="#0f172a">${esc(shortName)}</text>
-      </g>`;
-    })
-    .join("");
+  const activeId = focusId || (g.nodes.find((n) => n.id === "PROD-INV-75K-PRO") ? "PROD-INV-75K-PRO" : g.nodes[0]?.id || "");
+  kgState.activeNodeId = activeId;
 
-  svg.innerHTML = `
-    <defs>
-      <marker id="kg-arrow" viewBox="0 0 10 10" refX="20" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#9eb8dc"/></marker>
-      <marker id="kg-arrow-hl" viewBox="0 0 10 10" refX="21" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#1677ff"/></marker>
-    </defs>
-    ${edgeSvg}
-    ${nodeSvg}
-  `;
+  const eng = ensureKgEngine();
+  if (eng) {
+    eng.setData(g, activeId);
+  }
+  renderKgInspector(g, activeId);
+}
 
-  $$(".kg-node-g", svg).forEach((el) => {
-    el.addEventListener("click", () => {
-      const nid = el.dataset.kgNid;
-      renderSvgGraph(g, nid);
-      renderKgInspector(g, nid);
-    });
-  });
-  renderKgInspector(g, activeNodeId);
+async function loadKgNodeEvidenceChunks(nodeId) {
+  const pane = $("#kg-insp-chunks-pane");
+  if (!pane) return;
+  pane.innerHTML = `<div style="font-size:11.5px;color:var(--ink-3);padding:12px 4px;">正在通过原生倒排索引检索关联原文切片...</div>`;
+  try {
+    const res = await api(`/api/kb/graph/node/${encodeURIComponent(nodeId)}/evidence?limit=5`);
+    const chunks = res.chunks || [];
+    if (!chunks.length) {
+      pane.innerHTML = `<div style="font-size:11.5px;color:var(--ink-3);padding:12px 4px;">暂无直接关联的原文切片，点击上方「带入多跳沙盒测真」可触发完整 GraphRAG 混合检索。</div>`;
+      return;
+    }
+    pane.innerHTML =
+      `<div class="mono" style="font-size:10.5px;color:var(--cobalt);margin-bottom:6px;">⚡ 命中 ${chunks.length} 条真实知识库原文切片（耗时 ${res.latency_ms}ms）</div>` +
+      chunks
+        .map(
+          (c) => `<div style="font-size:11px;padding:8px 9px;border-radius:8px;background:#f8fbff;border:1px solid var(--border);margin-bottom:6px;line-height:1.5;">
+            <div style="display:flex;justify-content:space-between;gap:6px;align-items:center;margin-bottom:3px;">
+              <strong style="color:var(--cobalt);font-size:11px;">${esc(c.doc_code)} · P.${c.page_no}</strong>
+              <span class="pill pill-emerald mono" style="font-size:9.5px;padding:1px 6px;">score ${c.score}</span>
+            </div>
+            <div style="font-weight:700;color:var(--ink-2);font-size:10.5px;margin-bottom:2px;">${esc(c.section_path)}</div>
+            <div style="color:var(--ink-1);">${esc(c.content.length > 210 ? c.content.slice(0, 210) + "…" : c.content)}</div>
+          </div>`
+        )
+        .join("");
+  } catch (err) {
+    pane.innerHTML = `<div style="font-size:11.5px;color:#e11d48;">切片溯源加载失败：${esc(err.message)}</div>`;
+  }
 }
 
 function renderKgInspector(g, nodeId) {
@@ -833,14 +1626,16 @@ function renderKgInspector(g, nodeId) {
     box.innerHTML = `<div style="font-size:12px;color:var(--ink-3);">暂无实体数据</div>`;
     return;
   }
-  const col = KG_COLORS[node.entity_type] || "#1677ff";
+  const col = KG_COLORS[node.entity_type] || "#38bdf8";
+  const nodeById = new Map((g.nodes || []).map((n) => [n.id, n]));
   const relEdges = (g.edges || []).filter((e) => e.src_id === node.id || e.dst_id === node.id);
   const props = node.props || {};
   const propHtml = Object.entries(props)
+    .filter(([k]) => !["community"].includes(k))
     .slice(0, 6)
     .map(([k, v]) => {
       const sv = String(v);
-      return `<div style="font-size:11.5px;display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dashed var(--border);"><span class="mono" style="color:var(--ink-3);">${esc(k)}</span><strong style="color:var(--ink-1);text-align:right;">${esc(sv.length > 46 ? sv.slice(0, 46) + "…" : sv)}</strong></div>`;
+      return `<div style="font-size:11px;display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dashed var(--border);"><span class="mono" style="color:var(--ink-3);">${esc(k)}</span><strong style="color:var(--ink-1);text-align:right;word-break:break-word;">${esc(sv.length > 52 ? sv.slice(0, 52) + "…" : sv)}</strong></div>`;
     })
     .join("");
 
@@ -851,51 +1646,134 @@ function renderKgInspector(g, nodeId) {
       ? `订单 ${props.order_no || "ORD-2026-08914"} 里的设备报 E08 过温故障，要换什么备件？在保免费吗？`
       : node.entity_type === "Product"
       ? `${props.model || "INV-75K-PRO"} 技术说明书里的接线力矩、散热净空和 Modbus 寄存器是多少？`
-      : `请检索 ${node.name} 的关联规范与出处`;
+      : `请检索 ${node.name} 的关联规范、技术参数与出处`;
 
   box.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-      <span class="pill mono" style="background:${col}18;color:${col};border:1px solid ${col}44;">${esc(node.type_label)} · ${esc(node.acl_level)}</span>
-      <span class="mono" style="font-size:11px;color:var(--ink-3);">遍历 ${g.latency_ms}ms · 总图 ${g.stats.total_entities}点/${g.stats.total_edges}边</span>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+      <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
+        <span class="pill mono" style="background:${col}1f;color:${col};border:1px solid ${col}55;font-weight:800;">${esc(node.type_label)} · ${esc(node.acl_level)}</span>
+        <span class="pill pill-slate mono" style="font-size:10px;">${esc(node.community_label || "")}</span>
+      </div>
+      <span class="pill pill-cobalt mono" style="font-size:10px;">连接度 ${node.degree || relEdges.length} 边</span>
     </div>
     <div style="font-size:14px;font-weight:800;color:var(--ink-1);line-height:1.35;">${esc(node.name)}</div>
-    <div style="display:flex;gap:6px;">
-      <button class="btn btn-primary btn-xs" id="btn-kg-drill-ego">聚焦此节点 2 跳子图</button>
-      <button class="btn btn-ghost btn-xs" id="btn-kg-to-sandbox">带入多跳沙盒测真 →</button>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;">
+      <button class="btn btn-primary btn-xs" id="btn-kg-drill-ego">🎯 聚焦 ${kgState.maxHops}-Hop 子图</button>
+      <button class="btn btn-ghost btn-xs" id="btn-kg-fly-node">📌 居中定位</button>
+      <button class="btn btn-ghost btn-xs" id="btn-kg-to-sandbox">🔬 带入沙盒测真 →</button>
     </div>
-    ${propHtml ? `<div style="background:var(--bg-sidebar);padding:8px 10px;border-radius:9px;border:1px solid var(--border);">${propHtml}</div>` : ""}
-    <div>
-      <div style="font-size:11.5px;font-weight:700;color:var(--ink-2);margin-bottom:5px;">直接关联关系边（${relEdges.length} 条）</div>
-      <div style="display:flex;flex-direction:column;gap:5px;">
-        ${relEdges
-          .slice(0, 7)
-          .map(
-            (e) => `<div style="font-size:11px;padding:6px 8px;border-radius:7px;background:#f8fbff;border:1px solid var(--border);line-height:1.45;">
-              <span class="pill pill-cobalt" style="font-size:10px;padding:1px 6px;">${esc(e.rel_label)}</span>
-              <span class="mono" style="color:var(--ink-3);margin-left:4px;">${esc(e.doc_code)}</span>
-              <div style="color:var(--ink-1);margin-top:2px;">${esc(e.evidence)}</div>
-            </div>`
-          )
-          .join("")}
+
+    <div class="kg-insp-tabs">
+      <button class="kg-insp-tab ${kgState.inspTab === "rel" ? "active" : ""}" data-kginsp="rel">关系网与属性 (${relEdges.length})</button>
+      <button class="kg-insp-tab ${kgState.inspTab === "chunks" ? "active" : ""}" data-kginsp="chunks">📄 原文切片穿透溯源</button>
+    </div>
+
+    <div id="kg-insp-rel-pane" style="display:${kgState.inspTab === "rel" ? "flex" : "none"};flex-direction:column;gap:9px;">
+      ${propHtml ? `<div style="background:var(--bg-sidebar);padding:8px 10px;border-radius:9px;border:1px solid var(--border);">${propHtml}</div>` : ""}
+      <div>
+        <div style="font-size:11.5px;font-weight:700;color:var(--ink-2);margin-bottom:5px;">直接关联关系边（点击跳转目标节点）</div>
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          ${relEdges
+            .slice(0, 10)
+            .map((e) => {
+              const otherId = e.src_id === node.id ? e.dst_id : e.src_id;
+              const other = nodeById.get(otherId);
+              const dir = e.src_id === node.id ? "→" : "←";
+              return `<div class="kg-edge-card" data-kg-goto="${esc(otherId)}">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+                  <span class="pill pill-cobalt" style="font-size:9.5px;padding:1px 6px;">${dir} ${esc(e.rel_label)}</span>
+                  <span class="mono" style="color:var(--ink-3);font-size:10px;">${esc(e.doc_code)}</span>
+                </div>
+                <div style="font-weight:700;color:var(--ink-1);margin-top:3px;">${esc(other ? other.name.slice(0, 34) : otherId)}</div>
+                <div style="color:var(--ink-2);margin-top:1px;font-size:10.5px;">${esc((e.evidence || "").slice(0, 82))}</div>
+              </div>`;
+            })
+            .join("")}
+        </div>
       </div>
+      ${
+        (g.paths || []).length
+          ? `<div>
+              <div style="font-size:11.5px;font-weight:700;color:var(--cobalt);margin-bottom:4px;">SQL 递归推理多跳路径（真实图谱链路）</div>
+              ${g.paths.slice(0, 4).map((p) => `<div class="mono" style="font-size:10.5px;color:var(--ink-2);padding:5px 7px;background:var(--cobalt-soft);border-radius:6px;margin-bottom:4px;line-height:1.45;">${esc(p)}</div>`).join("")}
+            </div>`
+          : ""
+      }
     </div>
-    ${
-      (g.paths || []).length
-        ? `<div>
-            <div style="font-size:11.5px;font-weight:700;color:var(--cobalt);margin-bottom:4px;">SQL 递归推理多跳路径</div>
-            ${g.paths.slice(0, 4).map((p) => `<div class="mono" style="font-size:10.5px;color:var(--ink-2);padding:4px 6px;background:var(--cobalt-soft);border-radius:6px;margin-bottom:4px;">${esc(p)}</div>`).join("")}
-          </div>`
-        : ""
-    }
+
+    <div id="kg-insp-chunks-pane" style="display:${kgState.inspTab === "chunks" ? "block" : "none"};"></div>
   `;
 
-  $("#btn-kg-drill-ego").addEventListener("click", () => loadKnowledgeGraph(node.id));
+  $$("[data-kginsp]", box).forEach((tb) => {
+    tb.addEventListener("click", () => {
+      kgState.inspTab = tb.dataset.kginsp;
+      $$("[data-kginsp]", box).forEach((x) => x.classList.toggle("active", x === tb));
+      $("#kg-insp-rel-pane").style.display = kgState.inspTab === "rel" ? "flex" : "none";
+      $("#kg-insp-chunks-pane").style.display = kgState.inspTab === "chunks" ? "block" : "none";
+      if (kgState.inspTab === "chunks") loadKgNodeEvidenceChunks(node.id);
+    });
+  });
+  if (kgState.inspTab === "chunks") {
+    loadKgNodeEvidenceChunks(node.id);
+  }
+
+  $$("[data-kg-goto]", box).forEach((card) => {
+    card.addEventListener("click", () => {
+      const tid = card.dataset.kgGoto;
+      if (kgEngine) kgEngine.flyToNode(tid, 1.45);
+      kgState.activeNodeId = tid;
+      renderKgInspector(g, tid);
+    });
+  });
+
+  $("#btn-kg-drill-ego").addEventListener("click", () => loadKnowledgeGraph(node.id, "ego", kgState.maxHops));
+  $("#btn-kg-fly-node").addEventListener("click", () => {
+    if (kgEngine) kgEngine.flyToNode(node.id, 1.6);
+  });
   $("#btn-kg-to-sandbox").addEventListener("click", () => {
     $("#sb-role").value = "L2";
     $("#sb-query").value = sampleQ;
     runSandbox();
     $("#sb-query").scrollIntoView({ behavior: "smooth", block: "center" });
   });
+}
+
+async function runLiveGraphExtraction() {
+  const btn = $("#btn-kg-run-extract");
+  const stBox = $("#kg-ext-status");
+  const title = ($("#kg-ext-title")?.value || "现场运维纪要").trim();
+  const text = ($("#kg-ext-text")?.value || "").trim();
+  if (!text || text.length < 8) {
+    toast("请输入至少 8 个字的工业文本后再抽取");
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = "⏳ DeepSeek 抽图中...";
+  stBox.style.display = "block";
+  stBox.innerHTML = `<span style="color:#4f46e5;">正在调用线上大模型抽取实体与有向三元组并写入数据库...</span>`;
+  try {
+    const res = await api("/api/kb/graph/extract", {
+      method: "POST",
+      body: JSON.stringify({ source_title: title, text, acl_level: "L2" }),
+    });
+    if (!res.ok) throw new Error(res.error || "抽取失败");
+    kgState.highlightNewIds = new Set((res.nodes || []).map((n) => n.id));
+    const chips = (res.nodes || [])
+      .map((n) => `<span class="pill ${n.is_new ? "pill-amber" : "pill-cobalt"} mono" style="font-size:10px;">${n.is_new ? "+NEW " : ""}${esc(n.name)}</span>`)
+      .join(" ");
+    stBox.innerHTML = `<div style="padding:8px 10px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;">
+      <strong>✅ 实时入图成功！</strong>引擎 <span class="mono">${esc(res.engine)}</span> 耗时 <strong>${res.latency_ms}ms</strong>，新增 <strong>${res.new_entity_count}</strong> 个实体 / 写入 <strong>${res.edge_count}</strong> 条有向边（总图现已达 <strong>${res.total_entities} 点 / ${res.total_edges} 边</strong>）
+      <div style="margin-top:5px;display:flex;gap:4px;flex-wrap:wrap;">${chips}</div>
+    </div>`;
+    await loadKnowledgeGraph(res.focus_id || "", "ego", 2);
+    if (kgEngine && res.focus_id) kgEngine.flyToNode(res.focus_id, 1.35);
+    toast(`✨ 实时抽取并挂入 ${res.edge_count} 条新图谱边！`);
+  } catch (err) {
+    stBox.innerHTML = `<span style="color:#e11d48;">❌ 抽取失败：${esc(err.message)}</span>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "⚡ 抽取并实时入图";
+  }
 }
 
 async function loadChunksExplorer() {
@@ -1890,7 +2768,16 @@ function bindEvents() {
         const el = $(`#kbtab-${k}`);
         if (el) el.style.display = k === target ? "block" : "none";
       });
-      if (target === "graph" && !kgCurrentData) loadKnowledgeGraph();
+      if (target === "graph") {
+        if (!kgCurrentData) {
+          loadKnowledgeGraph("", "full", 2);
+        } else if (kgEngine) {
+          requestAnimationFrame(() => {
+            kgEngine.resize();
+            kgEngine.fitView(true);
+          });
+        }
+      }
       if (target === "chunks") loadChunksExplorer();
     })
   );
@@ -1911,12 +2798,127 @@ function bindEvents() {
     $("#btn-close-chunks-drawer").addEventListener("click", () => ($("#kb-doc-chunks-drawer").style.display = "none"));
   }
   if ($("#kg-focus-sel")) {
-    $("#kg-focus-sel").addEventListener("change", (e) => loadKnowledgeGraph(e.target.value));
+    $("#kg-focus-sel").addEventListener("change", (e) => {
+      const val = e.target.value;
+      loadKnowledgeGraph(val, val ? "ego" : "full", kgState.maxHops);
+    });
   }
   if ($("#btn-kg-overview")) {
-    $("#btn-kg-overview").addEventListener("click", () => loadKnowledgeGraph(""));
+    $("#btn-kg-overview").addEventListener("click", () => {
+      kgState.highlightNewIds.clear();
+      loadKnowledgeGraph("", "full", kgState.maxHops);
+    });
   }
-  $$("[data-kg-jump]").forEach((b) => b.addEventListener("click", () => loadKnowledgeGraph(b.dataset.kgJump)));
+  $$("[data-kg-jump]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const jid = b.dataset.kgJump;
+      const hops = jid === "FAULT-E08" ? 3 : 2;
+      loadKnowledgeGraph(jid, "ego", hops);
+    })
+  );
+  $$("#kg-mode-seg .kg-seg-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      const m = b.dataset.kgMode;
+      if (m === "full") loadKnowledgeGraph("", "full", kgState.maxHops);
+      else loadKnowledgeGraph(kgState.activeNodeId || "PROD-INV-75K-PRO", "ego", kgState.maxHops);
+    })
+  );
+  $$("#kg-hop-seg .kg-seg-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      kgState.maxHops = Number(b.dataset.kgHop);
+      syncKgModeButtons();
+      if (kgState.mode === "ego") {
+        loadKnowledgeGraph(kgState.focusId || kgState.activeNodeId || "PROD-INV-75K-PRO", "ego", kgState.maxHops);
+      } else {
+        loadKnowledgeGraph(kgState.activeNodeId || "PROD-INV-75K-PRO", "ego", kgState.maxHops);
+      }
+    })
+  );
+  if ($("#kg-btn-zoom-in")) $("#kg-btn-zoom-in").addEventListener("click", () => kgEngine && kgEngine.zoomBy(1.28));
+  if ($("#kg-btn-zoom-out")) $("#kg-btn-zoom-out").addEventListener("click", () => kgEngine && kgEngine.zoomBy(0.78));
+  if ($("#kg-btn-fit")) $("#kg-btn-fit").addEventListener("click", () => kgEngine && kgEngine.fitView());
+  if ($("#kg-btn-physics")) {
+    $("#kg-btn-physics").addEventListener("click", (e) => {
+      kgState.physicsPaused = !kgState.physicsPaused;
+      e.currentTarget.textContent = kgState.physicsPaused ? "▶" : "⏸";
+      if (!kgState.physicsPaused && kgEngine) kgEngine.energy = 0.25;
+    });
+  }
+  if ($("#kg-btn-theme")) {
+    $("#kg-btn-theme").addEventListener("click", (e) => {
+      kgState.darkMode = !kgState.darkMode;
+      const box = $("#kg-canvas-box");
+      if (box) box.classList.toggle("kg-dark", kgState.darkMode);
+      e.currentTarget.textContent = kgState.darkMode ? "☀️" : "🌙";
+    });
+  }
+  // Instant search & camera fly-to across all 365+ loaded entities
+  if ($("#kg-search-input")) {
+    const inp = $("#kg-search-input");
+    const drop = $("#kg-search-drop");
+    inp.addEventListener("input", () => {
+      const q = inp.value.trim().toLowerCase();
+      if (!q || !kgCurrentData) {
+        drop.style.display = "none";
+        return;
+      }
+      const matches = (kgCurrentData.nodes || [])
+        .filter((n) => n.name.toLowerCase().includes(q) || n.id.toLowerCase().includes(q) || (n.type_label || "").toLowerCase().includes(q))
+        .slice(0, 12);
+      if (!matches.length) {
+        drop.innerHTML = `<div style="padding:8px;font-size:11.5px;color:var(--ink-3);">当前画布未找到匹配节点（切到全景星图可搜全量 365+ 实体）</div>`;
+        drop.style.display = "block";
+        return;
+      }
+      drop.innerHTML = matches
+        .map((n) => {
+          const col = KG_COLORS[n.entity_type] || "#38bdf8";
+          return `<div class="kg-search-item" data-kg-pick="${esc(n.id)}">
+            <span style="font-weight:700;color:var(--ink-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><i class="kg-dot" style="background:${col};"></i>${esc(n.name.slice(0, 34))}</span>
+            <span class="mono" style="font-size:10px;color:var(--ink-3);white-space:nowrap;">${esc(n.type_label)} · ${n.degree}边</span>
+          </div>`;
+        })
+        .join("");
+      drop.style.display = "block";
+      $$("[data-kg-pick]", drop).forEach((row) => {
+        row.addEventListener("click", () => {
+          const nid = row.dataset.kgPick;
+          drop.style.display = "none";
+          inp.value = "";
+          kgState.activeNodeId = nid;
+          if (kgEngine) kgEngine.flyToNode(nid, 1.55);
+          renderKgInspector(kgCurrentData, nid);
+        });
+      });
+    });
+    document.addEventListener("click", (e) => {
+      if (!inp.contains(e.target) && !drop.contains(e.target)) drop.style.display = "none";
+    });
+  }
+  // Live LLM Triple Extraction Drawer controls
+  if ($("#btn-kg-toggle-extract")) {
+    $("#btn-kg-toggle-extract").addEventListener("click", () => {
+      const d = $("#kg-extract-drawer");
+      if (d) d.style.display = d.style.display === "none" ? "block" : "none";
+    });
+  }
+  if ($("#btn-kg-close-extract")) {
+    $("#btn-kg-close-extract").addEventListener("click", () => {
+      const d = $("#kg-extract-drawer");
+      if (d) d.style.display = "none";
+    });
+  }
+  $$(".kg-ext-preset").forEach((b) => {
+    b.addEventListener("click", () => {
+      const p = KG_EXT_PRESETS[b.dataset.extPreset];
+      if (!p) return;
+      if ($("#kg-ext-title")) $("#kg-ext-title").value = p.title;
+      if ($("#kg-ext-text")) $("#kg-ext-text").value = p.text;
+    });
+  });
+  if ($("#btn-kg-run-extract")) {
+    $("#btn-kg-run-extract").addEventListener("click", runLiveGraphExtraction);
+  }
 
   if ($("#btn-chunk-search")) $("#btn-chunk-search").addEventListener("click", loadChunksExplorer);
   if ($("#chunk-type-sel")) $("#chunk-type-sel").addEventListener("change", loadChunksExplorer);

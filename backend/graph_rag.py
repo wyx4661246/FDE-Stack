@@ -14,10 +14,22 @@ REL_LABELS = {
     "CAUSED_BY": "根因部件",
     "FIXED_BY_SOP": "排查 SOP",
     "REPLACED_BY_PART": "替换备件",
+    "REPLACED_SPARE": "更换备件",
     "COVERED_BY_POLICY": "适用质保/规范",
     "ORDERED_MODEL": "采购机型",
     "APPLIED_IN": "适用行业工艺",
+    "APPLIES_TO_SCENARIO": "适用产线场景",
+    "DEPLOYED_IN_SCENARIO": "部署产线",
+    "OCCURRED_IN_SCENARIO": "发生场景",
     "SUPERSEDES": "版本替代废止",
+    "DEFINES_PARAM": "定义功能码/寄存器",
+    "DIAGNOSES_FAULT": "参数诊断故障",
+    "INVOLVES_MODEL": "涉及机型",
+    "RESOLVES_FAULT": "实测排障闭环",
+    "MEASURED_PARAM": "实测核验参数",
+    "RELATES_TO_TECH": "技术体系关联",
+    "BELONGS_TO_DOMAIN": "归属领域概念",
+    "CO_OCCURS_WITH": "开源语料共现",
 }
 
 ENTITY_TYPE_LABELS = {
@@ -28,7 +40,10 @@ ENTITY_TYPE_LABELS = {
     "Manual": "技术说明书",
     "Policy": "制度/质保",
     "Order": "ERP 订单",
-    "IndustryApp": "行业工艺",
+    "IndustryApp": "行业产线",
+    "RegisterParam": "寄存器/功能码",
+    "DiagCase": "工单/检测/红线",
+    "DomainConcept": "开源工业概念",
     "ConfidentialDoc": "绝密文档(L4)",
 }
 
@@ -518,17 +533,118 @@ def benchmark_inverted_index_vs_scan(query: str = "INV-75K-PRO 接线力矩 散�
     }
 
 
+def _decorate_graph_nodes(nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> None:
+    from .graph_enricher import COMMUNITY_META, _infer_community_for_existing
+
+    deg: Dict[str, int] = {}
+    for e in edges:
+        deg[e["src_id"]] = deg.get(e["src_id"], 0) + 1
+        deg[e["dst_id"]] = deg.get(e["dst_id"], 0) + 1
+
+    for n in nodes:
+        props = n.get("props") or {}
+        comm = props.get("community") or _infer_community_for_existing(n["id"], n["entity_type"], n["name"])
+        n["community"] = comm
+        n["community_label"] = COMMUNITY_META.get(comm, {}).get("label", comm)
+        n["degree"] = deg.get(n["id"], 0)
+
+
+def get_node_evidence_chunks(node_id: str, role_level: str = "L4", limit: int = 6) -> Dict[str, Any]:
+    """Drills from any KG entity straight into supporting source paragraphs in the 6,300+ chunk inverted index."""
+    t0 = time.perf_counter()
+    allowed = _allowed_acls(role_level)
+    ph_acl = ",".join("?" for _ in allowed)
+
+    with get_conn() as conn:
+        row = conn.execute(f"SELECT * FROM kg_entities WHERE id = ? AND acl_level IN ({ph_acl})", (node_id,) + tuple(allowed)).fetchone()
+        if not row:
+            return {"ok": False, "error": "未找到该实体或权限不足", "chunks": []}
+        ent = dict(row)
+        props = {}
+        try:
+            props = json.loads(ent.get("props_json") or "{}")
+        except Exception:
+            props = {}
+
+        raw_name = ent["name"].split(" (")[0].replace("·", " ")
+        code_hint = props.get("code") or props.get("model") or props.get("sku") or props.get("order_no") or ""
+        q_str = f"{code_hint} {raw_name}".strip()
+
+        hits = search_kb_chunks(q_str, role_level=role_level, top_k=limit, include_superseded=True)
+
+        if len(hits) < 2 and ent.get("doc_code") and ent["doc_code"] not in ("ERP-LIVE", ""):
+            seen = {h["chunk_id"] for h in hits}
+            direct = rows_to_list(
+                conn.execute(
+                    f"SELECT * FROM kb_chunks WHERE doc_code = ? AND acl_level IN ({ph_acl}) ORDER BY page_no ASC LIMIT ?",
+                    (ent["doc_code"],) + tuple(allowed) + (limit,),
+                ).fetchall()
+            )
+            for d in direct:
+                if d["chunk_id"] not in seen:
+                    d["score"] = 1.0
+                    hits.append(d)
+                    seen.add(d["chunk_id"])
+
+        edges_raw = rows_to_list(
+            conn.execute(
+                "SELECT * FROM kg_edges WHERE src_id = ? OR dst_id = ? LIMIT 12",
+                (node_id, node_id),
+            ).fetchall()
+        )
+
+    return {
+        "ok": True,
+        "node_id": node_id,
+        "node_name": ent["name"],
+        "entity_type": ent["entity_type"],
+        "doc_code": ent.get("doc_code", ""),
+        "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+        "chunks": [
+            {
+                "chunk_id": h["chunk_id"],
+                "doc_code": h["doc_code"],
+                "title": h["title"],
+                "section_path": h["section_path"],
+                "page_no": h["page_no"],
+                "chunk_type": h["chunk_type"],
+                "status": h["status"],
+                "score": h.get("score", 0),
+                "content": h["content"][:420],
+            }
+            for h in hits[:limit]
+        ],
+        "edge_evidences": [
+            {
+                "rel_type": e["rel_type"],
+                "rel_label": REL_LABELS.get(e["rel_type"], e["rel_type"]),
+                "src_id": e["src_id"],
+                "dst_id": e["dst_id"],
+                "doc_code": e["doc_code"],
+                "evidence": e["evidence"],
+            }
+            for e in edges_raw
+        ],
+    }
+
+
 def get_knowledge_graph_view(
     focus_id: Optional[str] = None,
     entity_type: Optional[str] = None,
     role_level: str = "L4",
+    mode: str = "full",
+    max_hops: int = 2,
 ) -> Dict[str, Any]:
     """
-    Returns an interactive Knowledge Graph payload (nodes, edges, stats, focus options)
-    for the B-Side Knowledge Hub GraphRAG Explorer.
+    Returns full-scale (365+ nodes / 1,040+ edges) or 1-3 Hop ego GraphRAG explorer payload
+    with community clustering, degree centrality, and curated multi-hop reasoning chains.
     """
+    from .graph_enricher import COMMUNITY_META
+
+    t0 = time.perf_counter()
     allowed = _allowed_acls(role_level)
     ph_acl = ",".join("?" for _ in allowed)
+    hops = max(1, min(3, int(max_hops or 2)))
 
     with get_conn() as conn:
         total_entities = conn.execute("SELECT COUNT(*) AS c FROM kg_entities").fetchone()["c"]
@@ -539,26 +655,31 @@ def get_knowledge_graph_view(
         focus_options = rows_to_list(
             conn.execute(
                 f"SELECT id, name, entity_type FROM kg_entities WHERE acl_level IN ({ph_acl}) "
-                "AND entity_type IN ('Product', 'FaultCode', 'Order', 'SparePart', 'Policy') "
-                "ORDER BY CASE entity_type WHEN 'Product' THEN 1 WHEN 'FaultCode' THEN 2 WHEN 'Order' THEN 3 WHEN 'Policy' THEN 4 ELSE 5 END, id ASC LIMIT 60",
+                "AND entity_type IN ('Product', 'FaultCode', 'DiagCase', 'RegisterParam', 'Order', 'SparePart', 'Policy', 'IndustryApp') "
+                "ORDER BY CASE entity_type WHEN 'Product' THEN 1 WHEN 'FaultCode' THEN 2 WHEN 'DiagCase' THEN 3 WHEN 'RegisterParam' THEN 4 WHEN 'Order' THEN 5 WHEN 'IndustryApp' THEN 6 WHEN 'Policy' THEN 7 ELSE 8 END, id ASC LIMIT 120",
                 tuple(allowed),
             ).fetchall()
         )
 
-    if focus_id:
+    # Mode 1: Ego Multi-Hop Focus Subgraph (1 / 2 / 3 Hops, up to 140 nodes)
+    if focus_id and mode != "full":
         with get_conn() as conn:
             row = conn.execute(f"SELECT * FROM kg_entities WHERE id = ? AND acl_level IN ({ph_acl})", (focus_id,) + tuple(allowed)).fetchone()
         if row:
             seed = dict(row)
             seed["props"] = json.loads(seed.get("props_json") or "{}")
-            sub = traverse_multihop([seed], role_level=role_level, max_hops=2, max_nodes=28)
+            sub = traverse_multihop([seed], role_level=role_level, max_hops=hops, max_nodes=140)
+            _decorate_graph_nodes(sub["nodes"], sub["edges"])
             return {
                 "ok": True,
                 "mode": "ego",
+                "max_hops": hops,
                 "focus_id": focus_id,
                 "nodes": sub["nodes"],
                 "edges": sub["edges"],
                 "paths": sub["paths"],
+                "communities": COMMUNITY_META,
+                "type_labels": ENTITY_TYPE_LABELS,
                 "latency_ms": sub["latency_ms"],
                 "stats": {
                     "total_entities": total_entities,
@@ -570,46 +691,107 @@ def get_knowledge_graph_view(
                 "focus_options": focus_options,
             }
 
-    # Default curated overview subgraph around flagship models, key faults, spare parts, orders, policies
-    default_seeds = ["PROD-INV-75K-PRO", "PROD-SRV-15K-A", "ORD-ORD-2026-08914", "FAULT-E08", "POL-DOC-POL-2026-03"]
-    if entity_type and entity_type != "all":
-        with get_conn() as conn:
-            picked = rows_to_list(
+    # Mode 2: Full-Scale Enterprise Knowledge Galaxy (ALL 365+ nodes & 1,040+ edges!)
+    with get_conn() as conn:
+        if entity_type and entity_type != "all":
+            core_rows = rows_to_list(
                 conn.execute(
-                    f"SELECT * FROM kg_entities WHERE entity_type = ? AND acl_level IN ({ph_acl}) LIMIT 6",
+                    f"SELECT * FROM kg_entities WHERE entity_type = ? AND acl_level IN ({ph_acl}) LIMIT 200",
                     (entity_type,) + tuple(allowed),
                 ).fetchall()
             )
-    else:
-        ph_def = ",".join("?" for _ in default_seeds)
-        with get_conn() as conn:
-            picked = rows_to_list(
+            seed_ids = [r["id"] for r in core_rows]
+            if seed_ids:
+                ph_s = ",".join("?" for _ in seed_ids)
+                edges_raw = rows_to_list(
+                    conn.execute(
+                        f"SELECT * FROM kg_edges WHERE src_id IN ({ph_s}) OR dst_id IN ({ph_s}) LIMIT 900",
+                        tuple(seed_ids) + tuple(seed_ids),
+                    ).fetchall()
+                )
+                nbr_ids = set(seed_ids)
+                for e in edges_raw:
+                    nbr_ids.add(e["src_id"])
+                    nbr_ids.add(e["dst_id"])
+                ph_all = ",".join("?" for _ in nbr_ids)
+                nodes_raw = rows_to_list(
+                    conn.execute(
+                        f"SELECT * FROM kg_entities WHERE id IN ({ph_all}) AND acl_level IN ({ph_acl})",
+                        tuple(nbr_ids) + tuple(allowed),
+                    ).fetchall()
+                )
+            else:
+                nodes_raw, edges_raw = [], []
+        else:
+            nodes_raw = rows_to_list(
                 conn.execute(
-                    f"SELECT * FROM kg_entities WHERE id IN ({ph_def}) AND acl_level IN ({ph_acl})",
-                    tuple(default_seeds) + tuple(allowed),
+                    f"SELECT * FROM kg_entities WHERE acl_level IN ({ph_acl}) LIMIT 450",
+                    tuple(allowed),
                 ).fetchall()
             )
+            valid_ids = {r["id"] for r in nodes_raw}
+            edges_raw = [
+                e for e in rows_to_list(conn.execute("SELECT * FROM kg_edges LIMIT 2500").fetchall())
+                if e["src_id"] in valid_ids and e["dst_id"] in valid_ids
+            ]
 
-    seeds = []
-    for p in picked:
-        d = dict(p)
-        d["props"] = json.loads(d.get("props_json") or "{}")
-        seeds.append(d)
+    nodes = []
+    for nr in nodes_raw:
+        props = {}
+        try:
+            props = json.loads(nr.get("props_json") or "{}")
+        except Exception:
+            props = {}
+        nodes.append({
+            "id": nr["id"],
+            "name": nr["name"],
+            "entity_type": nr["entity_type"],
+            "type_label": ENTITY_TYPE_LABELS.get(nr["entity_type"], nr["entity_type"]),
+            "acl_level": nr["acl_level"],
+            "doc_code": nr["doc_code"],
+            "depth": 0,
+            "props": props,
+        })
 
-    sub = traverse_multihop(seeds, role_level=role_level, max_hops=1, max_nodes=30)
+    edges = [
+        {
+            "id": er["id"],
+            "src_id": er["src_id"],
+            "dst_id": er["dst_id"],
+            "rel_type": er["rel_type"],
+            "rel_label": REL_LABELS.get(er["rel_type"], er["rel_type"]),
+            "doc_code": er["doc_code"],
+            "evidence": er["evidence"],
+        }
+        for er in edges_raw
+    ]
+    _decorate_graph_nodes(nodes, edges)
+    nodes.sort(key=lambda x: (-x["degree"], x["entity_type"], x["id"]))
+
+    curated_paths = [
+        "ORD-2026-08914 ─[采购机型]→ INV-75K-PRO ─[关联故障码]→ E08 散热器过温 ─[替换备件]→ SP-FAN-24V-HD (¥680 · 在保免费)",
+        "工单#WX2601 无锡锂电涂布 ─[实测排障闭环]→ E08 ─[参数诊断故障]→ d00.18 散热器温度 (≥88℃) ─[更换备件]→ SP-FAN-24V-HD",
+        "工单#KS2604 昆山伺服 ─[实测排障闭环]→ E19 编码器通讯 ─[实测核验参数]→ PE≤4Ω 360°屏蔽接地 ─[更换备件]→ SP-ENC-23BIT",
+        "工单#SH2611 机器人产线 ─[涉及机型]→ PLC-X500-PRO ─[定义功能码/寄存器]→ DC-250μs EtherCAT ─[实测排障闭环]→ E17 通讯丢帧",
+        "安全红线 高压直流母线放电 ─[实测核验参数]→ DC<36V (等待≥10min) ─[关联备件]→ SP-CAP-800V",
+    ]
+
     return {
         "ok": True,
-        "mode": "overview",
-        "focus_id": focus_id or "",
-        "nodes": sub["nodes"],
-        "edges": sub["edges"],
-        "paths": sub["paths"],
-        "latency_ms": sub["latency_ms"],
+        "mode": "full",
+        "max_hops": hops,
+        "focus_id": focus_id or "PROD-INV-75K-PRO",
+        "nodes": nodes,
+        "edges": edges,
+        "paths": curated_paths,
+        "communities": COMMUNITY_META,
+        "type_labels": ENTITY_TYPE_LABELS,
+        "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
         "stats": {
             "total_entities": total_entities,
             "total_edges": total_edges,
-            "shown_nodes": len(sub["nodes"]),
-            "shown_edges": len(sub["edges"]),
+            "shown_nodes": len(nodes),
+            "shown_edges": len(edges),
             "by_type": type_counts,
         },
         "focus_options": focus_options,

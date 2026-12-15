@@ -352,42 +352,94 @@
             </div>
           </div>
 
-          <!-- SUB-TAB 2: INTERACTIVE GRAPHRAG KNOWLEDGE GRAPH -->
+          <!-- SUB-TAB 2: PALANTIR / NEO4J BLOOM-GRADE FORCE-DIRECTED GRAPHRAG WORKBENCH -->
           <div id="kbtab-graph" style="display:none;">
-            <div class="box">
-              <div class="box-head">
+            <div class="box kg-workbench-box">
+              <div class="box-head" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
                 <div>
-                  <div class="box-title" style="color:var(--cobalt);">GraphRAG 实体关系图谱（PostgreSQL 递归 CTE 2~3 跳推理 · 零 Neo4j 内存负担）</div>
-                  <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">打通「ERP 订单 → 设备型号 → 核心部件 → 故障码 FMEA → 替换备件 SKU → 质保政策 → 版本替代链」，点任意节点即时下钻关联子图。</div>
+                  <div class="box-title" style="color:var(--cobalt);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span>GraphRAG 企业知识图谱工作台（PostgreSQL 递归 CTE · 物理力导向引擎）</span>
+                    <span class="pill pill-cobalt mono" id="kg-live-badge" style="font-size:11px;">加载中...</span>
+                  </div>
+                  <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">打通「设备型号 · 核心部件 · 故障码 FMEA · 功能码/Modbus 寄存器 · 原厂备件 · ERP 订单 · 行业产线 · 抢修工单 · 5,974 条开源工控/ICT 概念」12 类本体与 6 大社区聚簇，支持拖拽物理交互、切片原文穿透与实时 LLM 抽三元组入图。</div>
                 </div>
-                <div style="display:flex;gap:6px;align-items:center;">
-                  <select class="sel-clean" id="kg-focus-sel" style="width:230px;"></select>
-                  <button class="btn btn-ghost btn-xs" id="btn-kg-overview">全景总览</button>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                  <div class="kg-seg" id="kg-mode-seg">
+                    <button class="kg-seg-btn active" data-kg-mode="full">🌌 全景星图</button>
+                    <button class="kg-seg-btn" data-kg-mode="ego">🎯 多跳聚焦</button>
+                  </div>
+                  <div class="kg-seg" id="kg-hop-seg" title="多跳子图最大跳数">
+                    <button class="kg-seg-btn" data-kg-hop="1">1-Hop</button>
+                    <button class="kg-seg-btn active" data-kg-hop="2">2-Hop</button>
+                    <button class="kg-seg-btn" data-kg-hop="3">3-Hop</button>
+                  </div>
+                  <button class="btn btn-primary btn-xs" id="btn-kg-toggle-extract" style="background:linear-gradient(135deg,#2563eb,#7c3aed);border:none;">✨ 实时 LLM 抽三元组入图</button>
                 </div>
               </div>
-              <div class="kb-filter-bar" style="margin-bottom:10px;">
-                <span style="font-size:11.5px;color:var(--ink-3);font-weight:600;">快捷聚焦：</span>
-                <button class="kb-chip" data-kg-jump="PROD-INV-75K-PRO">INV-75K-PRO 主机全景</button>
-                <button class="kb-chip" data-kg-jump="FAULT-E08">E08 过温多跳备件链</button>
-                <button class="kb-chip" data-kg-jump="FAULT-E19">E19 伺服编码器排查链</button>
-                <button class="kb-chip" data-kg-jump="ORD-ORD-2026-08914">ORD-2026-08914 订单质保链</button>
-                <button class="kb-chip" data-kg-jump="PROD-PLC-X500-PRO">PLC-X500-PRO 运动控制器</button>
-                <button class="kb-chip" data-kg-jump="POL-DOC-SLA-2026-09">2026 vs 2024 版本替代链</button>
-              </div>
-              <div class="kg-layout">
-                <div class="kg-canvas-box">
-                  <svg id="kg-svg-stage" viewBox="0 0 760 430" width="100%" height="430" style="display:block;"></svg>
-                  <div class="kg-legend">
-                    <span><i class="kg-dot" style="background:#1677ff;"></i>设备型号</span>
-                    <span><i class="kg-dot" style="background:#0891b2;"></i>核心部件</span>
-                    <span><i class="kg-dot" style="background:#e11d48;"></i>故障码</span>
-                    <span><i class="kg-dot" style="background:#d97706;"></i>原厂备件</span>
-                    <span><i class="kg-dot" style="background:#059669;"></i>ERP订单</span>
-                    <span><i class="kg-dot" style="background:#7c3aed;"></i>质保/政策</span>
+
+              <!-- Collapsible Live LLM Triple Extraction Drawer -->
+              <div id="kg-extract-drawer" class="kg-extract-drawer" style="display:none;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
+                  <div style="font-size:12.5px;font-weight:800;color:#4f46e5;">✨ 实时 LLM 知识抽取（DeepSeek V4.1 Flash → 自动抽取实体与有向边并写入 PostgreSQL 图谱）</div>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                    <button class="kb-chip kg-ext-preset" data-ext-preset="ningde">示例1：宁德涂布线 E12 故障改造</button>
+                    <button class="kb-chip kg-ext-preset" data-ext-preset="semicon">示例2：半导体洁净室 EtherCAT 调优</button>
+                    <button class="kb-chip kg-ext-preset" data-ext-preset="储能">示例3：储能 PCS 高压母线安全规范</button>
+                    <button class="btn btn-ghost btn-xs" id="btn-kg-close-extract">收起</button>
                   </div>
                 </div>
-                <div class="kg-inspector" id="kg-node-inspector">
-                  <div style="font-size:12.5px;color:var(--ink-3);">正在加载知识图谱实体与关系边...</div>
+                <div style="display:grid;grid-template-columns:220px 1fr auto;gap:8px;align-items:start;">
+                  <input class="f-input" id="kg-ext-title" value="宁德锂电三期涂布机 E12 应急改造纪要" placeholder="来源文档/工单标题" />
+                  <textarea class="f-input" id="kg-ext-text" rows="2" placeholder="粘贴任意工业故障纪要、设备参数说明或合规制度，AI 将自动识别型号/故障码/备件/参数并实时挂接到主图谱...">宁德锂电三期极片涂布产线的 INV-75K-PRO 变频主机在高湿环境下偶发 E12 输出缺相报警，现场核查发现 M8 主回路铜排未按 18.0 N·m 复紧且霍尔电流板受潮。更换原厂备件 SP-CUR-HALL 并读取 d00.04 输出相电流校验平衡后恢复投运，该案例纳入 24 个月质保预防性维保规范。</textarea>
+                  <button class="btn btn-primary" id="btn-kg-run-extract" style="height:54px;white-space:nowrap;">⚡ 抽取并实时入图</button>
+                </div>
+                <div id="kg-ext-status" style="margin-top:6px;font-size:11.5px;display:none;"></div>
+              </div>
+
+              <!-- Search + Quick Multi-Hop Presets -->
+              <div class="kg-toolbar">
+                <div class="kg-search-wrap">
+                  <input class="f-input" id="kg-search-input" placeholder="🔍 搜索定位 365+ 实体（输入 E08 / INV-75K-PRO / 0x2000 / 锂电 / 光模块）..." style="height:31px;font-size:12px;" />
+                  <div class="kg-search-drop" id="kg-search-drop" style="display:none;"></div>
+                </div>
+                <select class="sel-clean" id="kg-focus-sel" style="width:210px;height:31px;font-size:11.5px;"></select>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                  <button class="kb-chip active" id="btn-kg-overview">🌌 全景星图</button>
+                  <button class="kb-chip" data-kg-jump="PROD-INV-75K-PRO">INV-75K-PRO</button>
+                  <button class="kb-chip" data-kg-jump="FAULT-E08">E08 过温 3 跳链</button>
+                  <button class="kb-chip" data-kg-jump="CASE-WX-01">无锡涂布抢修工单</button>
+                  <button class="kb-chip" data-kg-jump="REG-0x2000">0x2000 寄存器网</button>
+                  <button class="kb-chip" data-kg-jump="SAFE-HV-DISCHARGE">36V 安全红线</button>
+                  <button class="kb-chip" data-kg-jump="ORD-ORD-2026-08914">ORD-08914 订单链</button>
+                </div>
+              </div>
+
+              <!-- Interactive 12-Type Entity Filter Bar -->
+              <div class="kg-type-bar" id="kg-type-bar"></div>
+
+              <!-- Main 600px Force-Directed Canvas + Tabbed Inspector -->
+              <div class="kg-layout kg-layout-pro">
+                <div class="kg-canvas-box kg-dark" id="kg-canvas-box">
+                  <canvas id="kg-canvas-stage" class="kg-canvas-el"></canvas>
+                  <!-- Top-left floating live telemetry badge -->
+                  <div class="kg-hud-tl" id="kg-hud-stats">渲染中...</div>
+                  <!-- Top-right floating camera & physics controls -->
+                  <div class="kg-hud-tr">
+                    <button class="kg-hud-btn" id="kg-btn-zoom-in" title="放大">＋</button>
+                    <button class="kg-hud-btn" id="kg-btn-zoom-out" title="缩小">－</button>
+                    <button class="kg-hud-btn" id="kg-btn-fit" title="自适应居中">⊞</button>
+                    <button class="kg-hud-btn" id="kg-btn-physics" title="暂停/恢复物理力导向">⏸</button>
+                    <button class="kg-hud-btn" id="kg-btn-theme" title="切换深空/浅色主题">☀️</button>
+                  </div>
+                  <!-- Bottom-left community cluster legend + gesture hint -->
+                  <div class="kg-hud-bl">
+                    <div class="kg-comm-legend" id="kg-comm-legend"></div>
+                    <div class="kg-gesture-hint">左键拖拽节点 · 滚轮缩放 · 拖动空白平移 · 双击下钻多跳子图</div>
+                  </div>
+                </div>
+
+                <div class="kg-inspector kg-inspector-pro" id="kg-node-inspector">
+                  <div style="font-size:12.5px;color:var(--ink-3);padding:12px;">正在初始化 365+ 实体物理力导向知识星图...</div>
                 </div>
               </div>
             </div>
