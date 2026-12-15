@@ -17,22 +17,21 @@
 
 ---
 
-## 全栈套件包含哪 4 大核心子系统？（一套代码全开源）
+## 全栈平台包含哪 6 大核心子系统？（v5.0 全量开源）
 
-1. **C 端旗舰商城 & AI 导购/售后抽屉**（`web/c_store.html`、`web/c_chat.html`、`web/embed.js`）
-   - 全景三帧轮播视觉、3D 磁吸产品矩阵、动态价格同步（B 端上传 Excel 报价表后商城实时变价）、实时 WebSocket 双工对话、高危操作二次确认卡片、单行 `<script>` 官网嵌入组件。
+1. **C 端旗舰商城 + 智宝全双工语音 AI（Voice AI + Barge-In）**（`web/c_store.html`、`web/c_chat.html`、`backend/voice_service.py`）
+   - 全景三帧轮播视觉、3D 磁吸产品矩阵、动态价格同步、实时 WebSocket 双工对话、高危操作二次确认卡片；
+   - **全双工实时语音模式**：Canvas 32 通道动态声波频谱 + Web Speech 实时转写 + TTS 播报 + **毫秒级 Barge-In 中途开口打断**（掐断播报与在途流并写入追踪表）。
 2. **B 端全渠道坐席与人机协同工作台**（`web/index.html`、`web/app.js`）
-   - 多渠道收件箱、AI Copilot 实时建议草稿、内部黄色协同备注、ERP 实时订单卡片、**负向情绪自动升级 + ACD 技能组智能派单 + 3 秒内部交接简报**、**乐观锁 `conv_version` + `AbortController` 4ms 防人机抢答撞车**。
-3. **企业级知识中台：6,376 切片原生倒排 + GraphRAG + 脏资料治理**（`backend/graph_rag.py`、`backend/knowledge_corpus.py`、`backend/doc_ingestion.py`、`backend/vector_store.py`）
-   - **6,376 条真实细粒度切片**：含 16 本 10 章节工业设备完整技术说明书、32 项 FMEA 故障库（E01~E32）、18 类原厂备件 BOM、13 篇行业工艺白皮书、3 条新旧红头文件版本链 + 5,974 条真实 HuggingFace 开源工业 B2B 与中文 ICT 研报语料；
-   - **原生数据库倒排索引**：PostgreSQL `GIN (to_tsvector('simple', search_tokens))` / SQLite `FTS5 BM25`，6,363 活跃切片检索较全表扫描提速 **8× ~ 23×**；
-   - **轻量生产级 GraphRAG**：基于 SQL `WITH RECURSIVE` 实现 **140 实体 / 407 有向边** 2~3 跳多跳推理（零 Neo4j 内存负担，1.7ms 出结果）+ 交互式 SVG 关联图谱视图；
-   - **4 合 1 脏资料治理**：Excel 跨页合并表头还原、扫描件/图片 Vision OCR、两步法发布前红绿冲突 Diff 标废旧文、LLM Wiki 主管审批门控 + SHA-256 `Content-Hash` 增量同步。
-4. **生产级 SRE 韧性演练台 & 12 题实时 Evals 发版门禁**（`backend/resilience.py`、`backend/acd_router.py`、`backend/main.py`）
-   - 主备大模型 + Qdrant 独立三态熔断器（`CLOSED → OPEN → HALF_OPEN`）与三级无感降级（双云全断仍 HTTP 200）；
-   - PII 客户明文隐私出境前占位符脱敏网关（云端 0 明文）；
-   - 弱网并发 `client_msg_id` 幂等防重 + **跨租户订单归属 403 拦截** + 写操作幂等令牌 `action_token`；
-   - 全链路 `X-Request-ID` 与 `telemetry_spans` 落盘追踪 + **12 题全链路实时 Evals 发版门禁**（`<92%` 阻断发布）。
+   - 多渠道收件箱、气泡内可展开 **Multi-Agent 并行 DAG 瀑布流**、Copilot 建议草稿、黄色内部协同备注、ERP 实时订单卡片、**负向情绪自动升级 + ACD 技能组智能派单 + 3 秒内部交接简报**、**乐观锁 `conv_version` 4ms 防人机抢答撞车**。
+3. **真实 Multi-Agent 并行 DAG 编排与 Critic 核验内核**（`backend/multi_agent.py`）
+   - `SupervisorRouterAgent` 动态规划并行任务 → `asyncio.gather` 并发调度 `GraphDiagAgent ∥ ErpOrderToolAgent ∥ ManualSpecAgent` → `CriticGroundingAgent` 独立执行数值溯源与 RBAC 零泄密终审，生成完整 OpenTelemetry Span 瀑布流与 Token 缓存省钱账本。
+4. **策略护栏与多智能体可视化编排台（热更新零重启）**（`backend/policy_studio.py`）
+   - 在线热调熔断器失败阈值/冷却秒数、API 令牌桶 QPS 限流、PII 脱敏/Critic 强校验/跨租户 403 开关、5 个子 Agent 提示词与 MCP 工具绑定、ACD 情绪词库与 L1~L4 RBAC 矩阵，保存即毫秒级生效。
+5. **企业级知识中台：6,376 切片原生倒排 + GraphRAG + 脏资料治理**（`backend/graph_rag.py`、`backend/knowledge_corpus.py`、`backend/doc_ingestion.py`、`backend/vector_store.py`）
+   - **6,376 条真实切片**（16 本 10 章节工业设备说明书 + 32 项 FMEA 故障库 + 5,974 条真实 HuggingFace 开源工业 B2B 与中文 ICT 研报语料）+ **PostgreSQL GIN / SQLite FTS5 原生倒排索引** + SQL `WITH RECURSIVE` **GraphRAG（140 实体 / 407 边）** + Excel 合并表头/Vision OCR/发布前冲突 Diff/Content-Hash 增量同步。
+6. **SRE 可观测指挥舱：可视化压测 + Langfuse 风格瀑布流 + 12 题发版门禁**（`backend/resilience.py`、`backend/load_tester.py`、`backend/main.py`）
+   - 可视化双柱倒排测速图、PII 三阶段脱敏对比卡、**真实 Async 并发压测台（10/25/50 并发实时 QPS、P50/P95/P99、延迟分布直方图与进程 RSS 内存监控）**、Langfuse 风格 Multi-Agent 瀑布流浏览器与 12 题实时 Evals 发版门禁。
 
 ---
 

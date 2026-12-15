@@ -350,6 +350,29 @@ def init_db() -> None:
                 executed_at TEXT DEFAULT ''
             );
 
+            CREATE TABLE IF NOT EXISTS agent_traces (
+                trace_id TEXT PRIMARY KEY,
+                query TEXT NOT NULL,
+                role_level TEXT NOT NULL DEFAULT 'L2',
+                route_mode TEXT NOT NULL DEFAULT 'multi_agent_dag',
+                total_ms REAL DEFAULT 0,
+                parallel_saved_ms REAL DEFAULT 0,
+                total_tokens INTEGER DEFAULT 0,
+                cache_hit_ratio REAL DEFAULT 0,
+                cost_cny REAL DEFAULT 0,
+                critic_score REAL DEFAULT 1.0,
+                critic_verdict TEXT DEFAULT 'APPROVED',
+                spans_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS studio_policies (
+                policy_key TEXT PRIMARY KEY,
+                policy_json TEXT NOT NULL,
+                updated_by TEXT DEFAULT 'system',
+                updated_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS kg_entities (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,

@@ -950,3 +950,166 @@ button:active { transform: scale(0.985); }
 .thread-head { gap: 8px; }
 .thread-head > div:first-child { min-width: 140px; flex: 1 1 auto; overflow: hidden; }
 .thread-head .btn { white-space: nowrap; }
+
+
+/* =========================================================
+   FDE-STACK v5.0: WATERFALL GANTT, LOAD TESTER & POLICY STUDIO
+   ========================================================= */
+.wf-layout {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.wf-trace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 310px;
+  overflow-y: auto;
+}
+.wf-trace-item {
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #fbfdff;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.wf-trace-item:hover { border-color: var(--cobalt-border); background: #ffffff; }
+.wf-trace-item.active { border-color: var(--cobalt); background: var(--cobalt-soft); box-shadow: 0 2px 8px rgba(22, 119, 255, 0.10); }
+
+.wf-gantt-box {
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: #ffffff;
+  padding: 12px 14px;
+}
+.wf-span-row {
+  display: grid;
+  grid-template-columns: 165px minmax(0, 1fr) 72px;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  border-bottom: 1px dashed #edf2fa;
+}
+.wf-span-row:hover { background: #f6faff; }
+.wf-track {
+  position: relative;
+  height: 20px;
+  border-radius: 6px;
+  background: #f1f5fb;
+  overflow: hidden;
+}
+.wf-bar {
+  position: absolute;
+  top: 2px;
+  height: 16px;
+  min-width: 8px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.wf-bar.route { background: linear-gradient(90deg, #1677ff, #3b82f6); }
+.wf-bar.parallel { background: linear-gradient(90deg, #0891b2, #059669); }
+.wf-bar.verify { background: linear-gradient(90deg, #7c3aed, #6366f1); }
+.wf-bar.blocked { background: linear-gradient(90deg, #e11d48, #f43f5e); }
+
+.bench-bar-row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) 86px;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.bench-track {
+  height: 24px;
+  border-radius: 8px;
+  background: #eef4fc;
+  overflow: hidden;
+  position: relative;
+}
+.bench-fill {
+  height: 100%;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.load-hist-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+  height: 120px;
+  padding: 12px 10px 4px;
+  background: #f7faff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.load-hist-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 4px;
+}
+.load-hist-bar {
+  width: 100%;
+  max-width: 48px;
+  border-radius: 6px 6px 2px 2px;
+  background: linear-gradient(180deg, #1677ff 0%, #60a5fa 100%);
+  min-height: 4px;
+  transition: height 0.25s ease;
+}
+
+.studio-agents-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.agent-node-card {
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #fbfdff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.agent-node-card:hover { border-color: var(--cobalt-border); background: #ffffff; }
+.toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #f7faff;
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.inline-dag-drawer {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #f5f9ff;
+  border: 1px solid var(--cobalt-border);
+}
+/* Inbox header & rich-card anti-clip polish */
+.msg-ai .rich-card, .msg-row .rich-card { margin-left: 0; margin-right: 0; width: 100%; }
+.composer-tabs { flex-wrap: nowrap; }
+.c-tab { white-space: nowrap; }

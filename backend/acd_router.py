@@ -5,6 +5,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from .database import get_conn, now_iso, row_to_dict
+from .policy_studio import get_active_policies
 from .resilience import record_span
 
 ANGER_KEYWORDS = [
@@ -77,7 +78,8 @@ def evaluate_sentiment_and_acd(
     + 3-Second Agent Handoff Brief (Zero Context Loss).
     Returns a grounded escalation response when negative sentiment / complaint / urgent human demand triggers.
     """
-    matched_triggers = [k for k in ANGER_KEYWORDS if k in query]
+    pol_kws = (get_active_policies().get("acd_routing") or {}).get("anger_keywords") or ANGER_KEYWORDS
+    matched_triggers = [k for k in pol_kws if k in query]
     if not matched_triggers:
         return None
 
@@ -198,7 +200,8 @@ def evaluate_high_risk_action(
 
     # 1. Cross-Tenant Order Ownership Guard (Prevent Company A from mutating Company B's order!)
     norm_cust = (customer_company or "").strip()
-    if norm_cust and norm_cust not in ("企业客户", "在线访客", "华东智造内部企微", "华东智造售后部") and role_level != "L4":
+    guard_on = bool((get_active_policies().get("guardrails") or {}).get("cross_tenant_guard_enabled", True))
+    if guard_on and norm_cust and norm_cust not in ("企业客户", "在线访客", "华东智造内部企微", "华东智造售后部") and role_level != "L4":
         if norm_cust not in order["company"] and order["company"] not in norm_cust:
             ms = round(max(12.2, (time.perf_counter() - t0) * 1000), 1)
             with get_conn() as conn:

@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from .database import get_setting
+from .policy_studio import get_active_policies
 from .resilience import CB_BACKUP_LLM, CB_PRIMARY_LLM, PIIGuard, record_span
 
 _EMBED_CACHE: "OrderedDict[str, List[float]]" = OrderedDict()
@@ -164,7 +165,11 @@ async def chat_completion(
     - Tier 3: Deterministic Grounded Fallback (zero HTTP 500 crash)
     """
     req_id = f"llm-{uuid.uuid4().hex[:8]}"
-    masked_prompt, pii_vault, pii_counts = PIIGuard.redact(user_prompt)
+    pii_on = bool((get_active_policies().get("guardrails") or {}).get("pii_redaction_enabled", True))
+    if pii_on:
+        masked_prompt, pii_vault, pii_counts = PIIGuard.redact(user_prompt)
+    else:
+        masked_prompt, pii_vault, pii_counts = user_prompt, {}, {}
     pii_total = sum(pii_counts.values())
 
     primary = resolve_llm_config()

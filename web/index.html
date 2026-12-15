@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>星枢客服工作台 · AETHER DESK</title>
+  <title>FDE-Stack · 企业级 AI 全栈商业实战平台</title>
   <link rel="stylesheet" href="static/styles.css" />
   <script src="static/base_prefix.js"></script>
 </head>
@@ -28,8 +28,12 @@
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h8"/></svg>
       </button>
 
-      <button class="rail-item" data-view="analytics" title="商业运营大屏与成本账本">
+      <button class="rail-item" data-view="analytics" title="SRE 可观测指挥舱、真并发压测与 Evals 门禁">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="6" rx="0.5"/><rect x="12" y="7" width="3" height="10" rx="0.5"/><rect x="17" y="4" width="3" height="13" rx="0.5"/></svg>
+      </button>
+
+      <button class="rail-item" data-view="studio" title="策略与多智能体编排台（热更新零重启）">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4M17.5 10v4M10 17.5h4"/></svg>
       </button>
 
       <button class="rail-item" data-view="settings" title="模型路由、话术库与阿里云部署">
@@ -545,6 +549,46 @@
             <div id="sre-drill-out" style="display:none;margin-top:10px;padding:12px 14px;border-radius:11px;background:#ffffff;border:1px solid var(--cobalt-border);"></div>
           </div>
 
+          <!-- REAL CONCURRENCY LOAD TESTER + TOKEN COST LEDGER -->
+          <div class="box" id="sre-load-panel">
+            <div class="box-head">
+              <div>
+                <div class="box-title" style="color:var(--cobalt);">高并发实时压测台（Async Load Tester）&amp; Token 缓存成本账本</div>
+                <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">使用 asyncio 并发信号量真实冲击令牌桶限流 + 6,376 切片原生倒排索引 + SQL 递归 GraphRAG，实时绘制 QPS、P50/P95/P99 与延迟分布直方图。</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <select class="sel-clean" id="load-mode-sel" style="width:148px;">
+                  <option value="mixed">混合检索 + 图谱</option>
+                  <option value="inverted_index">纯 6,376 倒排索引</option>
+                  <option value="graph_rag">纯 GraphRAG 多跳</option>
+                </select>
+                <button class="btn btn-ghost btn-xs" data-load-c="10" data-load-n="40">10 并发 × 40</button>
+                <button class="btn btn-primary btn-xs" data-load-c="25" data-load-n="60">⚡ 25 并发 × 60 压测</button>
+                <button class="btn btn-dark btn-xs" data-load-c="50" data-load-n="100">🔥 50 并发 × 100</button>
+              </div>
+            </div>
+            <div id="sre-load-out">
+              <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;" id="sre-runtime-kpis"></div>
+            </div>
+          </div>
+
+          <!-- LANGFUSE-STYLE MULTI-AGENT DAG WATERFALL EXPLORER -->
+          <div class="box" id="sre-waterfall-panel">
+            <div class="box-head">
+              <div>
+                <div class="box-title">Multi-Agent 并行 DAG 执行瀑布流（Langfuse / OpenTelemetry 风格可观测）</div>
+                <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">点击左侧任意会话 Trace，即可透明查看 Supervisor → 并行 Worker 工具链 → Critic 防幻觉核验的毫秒级甘特图与 MCP 工具入出参。</div>
+              </div>
+              <span class="pill pill-cobalt mono" id="wf-cost-pill">Token 缓存账本加载中...</span>
+            </div>
+            <div class="wf-layout">
+              <div class="wf-trace-list" id="wf-trace-list"></div>
+              <div class="wf-gantt-box" id="wf-gantt-box">
+                <div style="font-size:12px;color:var(--ink-3);padding:24px;text-align:center;">正在加载 Multi-Agent 并行执行轨迹...</div>
+              </div>
+            </div>
+          </div>
+
           <!-- DISTRIBUTED TELEMETRY SPANS + RBAC AUDIT LOGS -->
           <div class="split-2" style="margin-bottom:14px;">
             <div class="box" style="margin-bottom:0;">
@@ -581,7 +625,97 @@
       </section>
 
       <!-- =========================================================
-           VIEW 5: SETTINGS, CANNED MACROS & ALIYUN DEPLOYMENT
+           VIEW 5: POLICY, GUARDRAIL & MULTI-AGENT WORKFLOW STUDIO
+           ========================================================= -->
+      <section class="view-pane" id="view-studio">
+        <div class="page-scroll">
+          <div class="page-head">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <div class="page-h1">策略护栏与 Multi-Agent 可视化编排台（热更新零重启）</div>
+                <span class="pill pill-emerald mono" id="studio-live-pill">运行时配置已同步</span>
+              </div>
+              <div class="page-sub">告别把阈值和提示词写死在代码里：实时调节熔断失败阈值、令牌桶 QPS 限流、PII 脱敏、Critic 强校验、5 个子 Agent 提示词与工具开关、ACD 情绪升级词库，保存即毫秒级热生效。</div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-ghost" id="btn-studio-reload">↻ 重新读取</button>
+              <button class="btn btn-primary" id="btn-studio-save">⚡ 保存并热生效（零重启）</button>
+            </div>
+          </div>
+
+          <!-- PANEL A: RESILIENCE, RATE LIMITER & SECURITY GUARDRAILS -->
+          <div class="split-2" style="margin-bottom:14px;">
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title" style="color:var(--cobalt);">熔断、限流与检索门控参数（实时写入内存中间件）</div>
+                <span class="pill pill-cobalt mono" id="studio-rl-pill">QPS 120</span>
+              </div>
+              <div class="form-grid">
+                <div class="f-group">
+                  <label class="f-label">熔断器连续失败阈值 (1~10 次)</label>
+                  <input class="f-input mono" type="number" min="1" max="10" id="st-cb-fail" value="2" />
+                </div>
+                <div class="f-group">
+                  <label class="f-label">熔断器冷却恢复时间 (秒)</label>
+                  <input class="f-input mono" type="number" min="5" max="120" id="st-cb-rec" value="18" />
+                </div>
+                <div class="f-group">
+                  <label class="f-label">API 令牌桶限流上限 (QPS)</label>
+                  <input class="f-input mono" type="number" min="5" max="500" id="st-qps" value="120" />
+                </div>
+                <div class="f-group">
+                  <label class="f-label">诚实拒答最低置信度 (0.10~0.80)</label>
+                  <input class="f-input mono" type="number" step="0.02" min="0.10" max="0.80" id="st-min-conf" value="0.24" />
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
+                <label class="toggle-row">
+                  <span><strong>PII 客户明文出境脱敏网关</strong>（手机号/身份证/邮箱云端 0 字节明文）</span>
+                  <input type="checkbox" id="st-pii-on" checked />
+                </label>
+                <label class="toggle-row">
+                  <span><strong>CriticGroundingAgent 数值强核验</strong>（逐项比对金额/SKU/力矩防幻觉）</span>
+                  <input type="checkbox" id="st-critic-on" checked />
+                </label>
+                <label class="toggle-row">
+                  <span><strong>Cross-Tenant 跨租户订单 403 守卫</strong>（禁止跨企业查单/取消/发备机）</span>
+                  <input type="checkbox" id="st-tenant-on" checked />
+                </label>
+              </div>
+            </div>
+
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title">ACD 情绪升级触发词 &amp; L1~L4 RBAC 权限隔离矩阵</div>
+                <span class="pill pill-rose">安全策略</span>
+              </div>
+              <div class="f-group" style="margin-bottom:11px;">
+                <label class="f-label">负向情绪 / 投诉自动升级转人工触发词（逗号分隔，实时生效）</label>
+                <textarea class="f-input" id="st-anger-kws" rows="3" style="height:auto;padding:8px 10px;line-height:1.5;font-size:12px;"></textarea>
+              </div>
+              <table class="tbl">
+                <thead><tr><th>角色密级</th><th>可见知识分区</th><th>报价与订单边界</th><th>L4 绝密区</th></tr></thead>
+                <tbody id="studio-rbac-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- PANEL B: 5 MULTI-AGENT WORKFLOW NODES & MCP TOOL SWITCHES -->
+          <div class="box">
+            <div class="box-head">
+              <div>
+                <div class="box-title">Multi-Agent 并行编排节点、MCP 工具绑定与 System Prompt 热编辑</div>
+                <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">SupervisorRouterAgent 规划并行 DAG → GraphDiagAgent ∥ ErpOrderToolAgent ∥ ManualSpecAgent 并发执行 → CriticGroundingAgent 终审放行。</div>
+              </div>
+              <span class="pill pill-cobalt mono">5 Agents · 并行 DAG</span>
+            </div>
+            <div class="studio-agents-grid" id="studio-agents-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           VIEW 6: SETTINGS, CANNED MACROS & ALIYUN DEPLOYMENT
            ========================================================= -->
       <section class="view-pane" id="view-settings">
         <div class="page-scroll">

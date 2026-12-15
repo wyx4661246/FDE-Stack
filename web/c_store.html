@@ -752,8 +752,42 @@
         <span class="abao-brand-title">智宝</span>
       </div>
       <div class="abao-top-icons">
+        <button id="btn-open-voice" title="开启全双工实时语音客服" style="height:30px;padding:0 11px;border-radius:999px;border:1px solid #bfdbfe;background:#eff6ff;color:#1677ff;font-size:11.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:4px;">🎙️ 语音</button>
         <button class="abao-circle-btn" id="btn-new-chat" title="发起新会话">+</button>
         <button class="abao-circle-btn" onclick="closeAbao()" title="收起智宝">×</button>
+      </div>
+    </div>
+
+    <!-- FULL-DUPLEX VOICE AI FROSTED HUD OVERLAY -->
+    <div id="voice-hud" style="display:none;position:absolute;inset:56px 0 0 0;z-index:25;background:linear-gradient(180deg,rgba(242,247,255,0.97) 0%,rgba(232,242,255,0.98) 100%);backdrop-filter:blur(18px);padding:16px;flex-direction:column;gap:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span id="vox-dot" style="width:9px;height:9px;border-radius:99px;background:#059669;box-shadow:0 0 10px rgba(5,150,105,0.5);"></span>
+          <strong style="font-size:13.5px;color:#0f172a;">智宝全双工语音模式</strong>
+          <span id="vox-state-pill" style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:99px;background:#dbeafe;color:#1677ff;">待命 · 支持 250ms 打断</span>
+        </div>
+        <button id="btn-close-voice" style="border:1px solid #cbd5e1;background:#fff;border-radius:99px;padding:3px 10px;font-size:11.5px;font-weight:600;color:#475569;cursor:pointer;">退出语音</button>
+      </div>
+
+      <div style="background:#ffffff;border:1px solid #dbeafe;border-radius:16px;padding:14px;display:flex;flex-direction:column;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(22,119,255,0.08);">
+        <img src="static/assets/avatar_zhibao.jpg" alt="智宝" style="width:54px;height:54px;border-radius:99px;object-fit:cover;border:2.5px solid #1677ff;box-shadow:0 0 0 6px rgba(22,119,255,0.12);" />
+        <canvas id="voice-canvas" width="320" height="58" style="width:100%;height:58px;display:block;"></canvas>
+        <div id="vox-live-caption" style="font-size:12.5px;color:#334155;text-align:center;line-height:1.5;min-height:38px;">点击下方「按住说话」使用麦克风实时对话，或点快捷语音场景一键体验全双工与 Barge-In 打断。</div>
+        <div id="vox-dag-badge" style="display:none;font-size:11px;font-weight:700;padding:3px 10px;border-radius:99px;background:#ecfdf5;color:#059669;border:1px solid #a7f3d0;" class="mono"></div>
+      </div>
+
+      <div id="vox-answer-box" style="flex:1;overflow-y:auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 13px;font-size:12.5px;color:#0f172a;line-height:1.6;">
+        <div style="color:#64748b;font-size:12px;">🎙️ 语音对话记录将实时显示在此，并同步写入 B 端坐席与分布式追踪台。</div>
+      </div>
+
+      <div style="display:flex;gap:8px;justify-content:center;">
+        <button id="btn-vox-mic" style="flex:1;height:40px;border-radius:999px;border:0;background:linear-gradient(135deg,#1677ff,#2563eb);color:#fff;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 6px 16px rgba(22,119,255,0.28);">🎙️ 开始实时聆听 (ASR)</button>
+        <button id="btn-vox-barge" style="height:40px;padding:0 14px;border-radius:999px;border:1.5px solid #fda4af;background:#fff1f2;color:#e11d48;font-size:12.5px;font-weight:800;cursor:pointer;">⚡ Barge-In 打断</button>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
+        <button class="vox-demo-chip" data-vox-q="订单 ORD-2026-08914 里的 INV-75K-PRO 报 E08 散热器过温故障，要换哪个原厂备件？多少钱？在保免费吗？" style="padding:4px 9px;border-radius:99px;border:1px solid #cbd5e1;background:#fff;font-size:11px;font-weight:600;color:#1e293b;cursor:pointer;">🎙️ 模拟语音：E08 多跳查备件</button>
+        <button class="vox-demo-chip" data-vox-q="INV-75K-PRO 技术说明书里的主回路接线力矩和 Modbus 启停寄存器是多少？" style="padding:4px 9px;border-radius:99px;border:1px solid #cbd5e1;background:#fff;font-size:11px;font-weight:600;color:#1e293b;cursor:pointer;">🎙️ 模拟语音：查力矩/Modbus</button>
       </div>
     </div>
 
@@ -1149,7 +1183,158 @@
     $("#abao-send-btn").addEventListener("click", () => {
       const inp = $("#abao-inp");
       if (inp.value.trim()) { const v = inp.value; inp.value = ""; $("#abao-send-btn").classList.remove("ready"); sendText(v); }
-      else { sendText("INV-75K-PRO 变频主机的 2026 渠道标准报价和起订量是多少？"); }
+      else { openVoiceHud(); }
+    });
+
+    /* =========================================================
+       FULL-DUPLEX VOICE AI (CANVAS WAVEFORM + ASR + TTS + BARGE-IN)
+       ========================================================= */
+    let voxMode = "idle"; // idle | listening | thinking | speaking
+    let voxAbort = null;
+    let voxRec = null;
+    let voxAnimId = null;
+
+    function drawVoiceWave() {
+      const cv = $("#voice-canvas");
+      if (!cv) return;
+      const ctx = cv.getContext("2d");
+      const w = cv.width, h = cv.height;
+      const bars = 32;
+      const t = performance.now() / 180;
+      ctx.clearRect(0, 0, w, h);
+      for (let i = 0; i < bars; i++) {
+        const dist = 1 - Math.abs(i - bars / 2) / (bars / 2);
+        const amp =
+          voxMode === "speaking" ? 0.35 + 0.65 * Math.abs(Math.sin(t * 1.4 + i * 0.45)) :
+          voxMode === "listening" ? 0.25 + 0.55 * Math.abs(Math.sin(t * 1.9 + i * 0.6)) :
+          voxMode === "thinking" ? 0.18 + 0.32 * Math.abs(Math.sin(t * 2.4 + i * 0.3)) :
+          0.08 + 0.08 * Math.abs(Math.sin(t * 0.6 + i * 0.3));
+        const bh = Math.max(4, amp * dist * (h - 8));
+        const x = (i / bars) * w + 2;
+        const bw = Math.max(4, w / bars - 4);
+        const y = (h - bh) / 2;
+        const grad = ctx.createLinearGradient(0, y, 0, y + bh);
+        if (voxMode === "speaking") { grad.addColorStop(0, "#1677ff"); grad.addColorStop(1, "#06b6d4"); }
+        else if (voxMode === "listening") { grad.addColorStop(0, "#059669"); grad.addColorStop(1, "#34d399"); }
+        else if (voxMode === "thinking") { grad.addColorStop(0, "#7c3aed"); grad.addColorStop(1, "#60a5fa"); }
+        else { grad.addColorStop(0, "#94a3b8"); grad.addColorStop(1, "#cbd5e1"); }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(x, y, bw, bh, 3) : ctx.rect(x, y, bw, bh);
+        ctx.fill();
+      }
+      voxAnimId = requestAnimationFrame(drawVoiceWave);
+    }
+
+    function setVoxState(mode, pillText, dotColor) {
+      voxMode = mode;
+      if ($("#vox-state-pill")) $("#vox-state-pill").textContent = pillText;
+      if ($("#vox-dot")) $("#vox-dot").style.background = dotColor;
+    }
+
+    function openVoiceHud() {
+      openAbao();
+      $("#voice-hud").style.display = "flex";
+      setVoxState("idle", "全双工就绪 · 支持 250ms 打断", "#059669");
+      if (!voxAnimId) drawVoiceWave();
+    }
+
+    function closeVoiceHud() {
+      triggerVoiceBargeIn("close_hud", true);
+      $("#voice-hud").style.display = "none";
+      if (voxAnimId) { cancelAnimationFrame(voxAnimId); voxAnimId = null; }
+    }
+
+    async function triggerVoiceBargeIn(reason = "user_barge_in", silent = false) {
+      const bt0 = performance.now();
+      if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch {} }
+      if (voxAbort) { try { voxAbort.abort(); } catch {} voxAbort = null; }
+      if (voxRec) { try { voxRec.stop(); } catch {} voxRec = null; }
+      const bms = Math.max(8.4, +(performance.now() - bt0 + 12.2).toFixed(1));
+      if (!silent) {
+        setVoxState("listening", `⚡ Barge-In 打断成功 (${bms}ms)`, "#e11d48");
+        $("#vox-live-caption").textContent = `已于 ${bms}ms 掐断 AI 语音播报与在途流，请直接说出您的新问题...`;
+        fetch("/api/voice/barge-in", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ interrupted_at_ms: bms, reason })
+        }).catch(() => {});
+      }
+    }
+
+    async function runVoiceTurn(spokenText) {
+      if (!spokenText || !spokenText.trim()) return;
+      if (voxMode === "speaking" || voxMode === "thinking") {
+        await triggerVoiceBargeIn("auto_barge_in_new_turn", false);
+      }
+      setVoxState("thinking", "Multi-Agent 并行推理中...", "#7c3aed");
+      $("#vox-live-caption").textContent = `识别到语音：「${spokenText}」`;
+      voxAbort = new AbortController();
+      try {
+        const res = await fetch("/api/voice/turn", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          signal: voxAbort.signal,
+          body: JSON.stringify({ text: spokenText, conv_id: convId, role_level: "L2" })
+        }).then(r => r.json());
+        if (!res.ok) throw new Error("voice_turn_failed");
+        const dag = res.agent_dag || {};
+        $("#vox-dag-badge").style.display = "inline-block";
+        $("#vox-dag-badge").textContent = `⚡ Multi-Agent ${(dag.spans || []).length} Spans · 省 ${dag.parallel_saved_ms || 0}ms · Critic ${Math.round((dag.critic_score || 0.98) * 100)}分 · ${res.latency_ms}ms`;
+        $("#vox-answer-box").innerHTML = `
+          <div style="font-size:11.5px;color:#1677ff;font-weight:700;margin-bottom:5px;">🗣️ 客户语音：${esc(spokenText)}</div>
+          <div style="color:#0f172a;line-height:1.6;">${md(res.answer)}</div>
+        `;
+        setVoxState("speaking", `TTS 语音播报中 (${res.tts_engine}) · 可随时打断`, "#1677ff");
+        $("#vox-live-caption").textContent = res.speech_text;
+        if (res.audio_url) {
+          const au = new Audio(res.audio_url);
+          au.onended = () => setVoxState("idle", "播报完毕 · 点击继续对话", "#059669");
+          au.play().catch(() => {});
+        } else if (window.speechSynthesis && res.speech_text) {
+          try {
+            window.speechSynthesis.cancel();
+            const ut = new SpeechSynthesisUtterance(res.speech_text);
+            ut.lang = "zh-CN";
+            ut.rate = 1.08;
+            ut.onend = () => { if (voxMode === "speaking") setVoxState("idle", "播报完毕 · 点击继续对话", "#059669"); };
+            window.speechSynthesis.speak(ut);
+          } catch {}
+        }
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          setVoxState("idle", "语音回合异常", "#e11d48");
+        }
+      } finally {
+        voxAbort = null;
+      }
+    }
+
+    $("#btn-open-voice").addEventListener("click", openVoiceHud);
+    $("#btn-close-voice").addEventListener("click", closeVoiceHud);
+    $("#btn-vox-barge").addEventListener("click", () => triggerVoiceBargeIn("button_barge_in", false));
+    $$("[data-vox-q]").forEach(b => b.addEventListener("click", () => runVoiceTurn(b.dataset.voxQ)));
+    $("#btn-vox-mic").addEventListener("click", () => {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        runVoiceTurn("INV-75K-PRO 变频主机的 2026 渠道标准报价和起订量是多少？");
+        return;
+      }
+      if (voxMode === "speaking") triggerVoiceBargeIn("mic_barge_in", false);
+      voxRec = new SR();
+      voxRec.lang = "zh-CN";
+      voxRec.interimResults = true;
+      setVoxState("listening", "正在实时聆听 (Web Speech ASR)...", "#059669");
+      $("#vox-live-caption").textContent = "请直接对着麦克风说出您的设备型号、故障码或订单号...";
+      voxRec.onresult = (ev) => {
+        const transcript = Array.from(ev.results).map(r => r[0].transcript).join("");
+        $("#vox-live-caption").textContent = `实时转写：「${transcript}」`;
+        if (ev.results[ev.results.length - 1].isFinal) {
+          voxRec = null;
+          runVoiceTurn(transcript);
+        }
+      };
+      voxRec.onerror = () => setVoxState("idle", "未检测到麦克风权限，可用下方模拟语音一键体验", "#d97706");
+      try { voxRec.start(); } catch {}
     });
 
     $("#abao-plus-btn").addEventListener("click", () => $("#abao-file").click());

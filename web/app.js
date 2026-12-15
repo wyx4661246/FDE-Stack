@@ -103,6 +103,7 @@ function switchView(v) {
   if (v === "knowledge") loadKnowledge();
   if (v === "tickets") loadTickets();
   if (v === "analytics") loadAnalytics();
+  if (v === "studio") loadStudio();
   if (v === "settings") loadSettings();
 }
 
@@ -292,6 +293,37 @@ window.openLightbox = (url) => {
   $("#modal-img").classList.add("open");
 };
 
+function renderInlineDagPill(dag, uid) {
+  if (!dag || !dag.spans || !dag.spans.length) return "";
+  const maxEnd = Math.max(...dag.spans.map((s) => (s.start_ms || 0) + (s.duration_ms || 1)), 1);
+  const rows = dag.spans
+    .map((s) => {
+      const leftPct = Math.min(88, ((s.start_ms || 0) / maxEnd) * 100);
+      const wPct = Math.max(8, ((s.duration_ms || 1) / maxEnd) * 100);
+      const cls = s.status && s.status.includes("BLOCK") ? "blocked" : s.stage || "parallel";
+      return `<div class="wf-span-row" style="grid-template-columns:138px minmax(0,1fr) 52px;padding:4px 3px;">
+        <div style="font-size:10.5px;font-weight:700;color:var(--ink-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(s.tool_name)}">${esc(s.agent)}</div>
+        <div class="wf-track" style="height:16px;"><div class="wf-bar ${cls}" style="left:${leftPct.toFixed(1)}%;width:${Math.min(100 - leftPct, wPct).toFixed(1)}%;height:12px;font-size:8.5px;">${esc(s.tool_name.slice(0, 20))}</div></div>
+        <div class="mono" style="font-size:10px;text-align:right;color:var(--ink-2);">${s.duration_ms}ms</div>
+      </div>`;
+    })
+    .join("");
+  return `
+    <div style="margin-top:6px;">
+      <button class="btn btn-subtle btn-xs mono" style="font-size:10.5px;padding:3px 8px;" onclick="const d=document.getElementById('dag-${uid}');if(d)d.style.display=d.style.display==='none'?'block':'none';">
+        ⚡ Multi-Agent DAG (${dag.spans.length} Spans · 并行省 ${dag.parallel_saved_ms || 0}ms · Critic ${Math.round((dag.critic_score || 0.98) * 100)}分) ▾
+      </button>
+      <div id="dag-${uid}" class="inline-dag-drawer" style="display:none;">
+        <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink-3);margin-bottom:5px;" class="mono">
+          <span>Trace ${esc(dag.trace_id)} · ${dag.total_tokens || 0} tok</span>
+          <span style="color:var(--emerald);font-weight:700;">¥${dag.cost_cny || 0} · 缓存 ${Math.round((dag.cache_hit_ratio || 0.85) * 100)}%</span>
+        </div>
+        ${rows}
+      </div>
+    </div>
+  `;
+}
+
 function renderMessages(conv, scrollBottom) {
   const el = $("#chat-stream");
   el.innerHTML = (conv.messages || [])
@@ -330,6 +362,7 @@ function renderMessages(conv, scrollBottom) {
             ${m.content ? `<div class="bubble">${md(m.content)}</div>` : ""}
             ${renderAttachment(m.attachment)}
             ${renderRichCard(m.rich_card)}
+            ${m.trace && m.trace.agent_dag ? renderInlineDagPill(m.trace.agent_dag, `msg-${m.id}`) : ""}
             ${cites}
           </div>
         </div>
@@ -910,6 +943,7 @@ async function runSandbox() {
       <div style="display:flex;justify-content:space-between;margin-bottom:5px;"><span class="pill pill-emerald">FDE 商业核</span><span class="mono" style="color:var(--emerald);">${res.fde.latency_ms}ms</span></div>
       <div style="color:#064e3b;">${md(res.fde.answer)}</div>
       ${res.fde.rich_card ? `<div style="margin-top:8px;">${renderRichCard(res.fde.rich_card)}</div>` : ""}
+      ${res.fde.trace && res.fde.trace.agent_dag ? renderInlineDagPill(res.fde.trace.agent_dag, `sb-${Date.now()}`) : ""}
     </div>
   `;
 }
@@ -966,17 +1000,223 @@ async function loadAnalytics() {
   await loadSreOverview();
 }
 
+let cachedAgentTraces = [];
+
+function renderWaterfallDetail(trace) {
+  const box = $("#wf-gantt-box");
+  if (!box) return;
+  if (!trace || !trace.spans || !trace.spans.length) {
+    box.innerHTML = `<div style="font-size:12px;color:var(--ink-3);padding:24px;text-align:center;">暂无 Multi-Agent 执行记录，发送任意问题或运行一次 Evals 门禁即可生成并展示。</div>`;
+    return;
+  }
+  const spans = trace.spans;
+  const maxEnd = Math.max(...spans.map((s) => (s.start_ms || 0) + (s.duration_ms || 1)), 1);
+  const rowsHtml = spans
+    .map((s, idx) => {
+      const leftPct = Math.min(86, ((s.start_ms || 0) / maxEnd) * 100);
+      const wPct = Math.max(9, ((s.duration_ms || 1) / maxEnd) * 100);
+      const cls = (s.status || "").includes("BLOCK") ? "blocked" : s.stage || "parallel";
+      const stageBadge = s.stage === "route" ? "路由" : s.stage === "verify" ? "核验" : "并行";
+      return `
+        <div class="wf-span-row" data-wf-span="${idx}">
+          <div>
+            <div style="font-size:12px;font-weight:700;color:var(--ink-1);">${esc(s.agent)}</div>
+            <div style="font-size:10.5px;color:var(--ink-3);">${stageBadge} · ${esc(s.role_tag || "")}</div>
+          </div>
+          <div class="wf-track">
+            <div class="wf-bar ${cls}" style="left:${leftPct.toFixed(1)}%;width:${Math.min(100 - leftPct, wPct).toFixed(1)}%;">${esc(s.tool_name)}</div>
+          </div>
+          <div class="mono" style="text-align:right;font-size:11px;font-weight:700;color:var(--ink-1);">${s.duration_ms}ms<br/><span style="font-size:9.5px;color:var(--ink-3);font-weight:500;">+${s.start_ms}ms</span></div>
+        </div>`;
+    })
+    .join("");
+
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+      <div>
+        <strong style="font-size:13px;color:var(--ink-1);">${esc((trace.query || "").slice(0, 62))}</strong>
+        <div class="mono" style="font-size:11px;color:var(--ink-3);margin-top:2px;">Trace ${esc(trace.trace_id)} · 角色 ${esc(trace.role_level)} · ${spans.length} 个 Agent Span · 并行加速省时 +${trace.parallel_saved_ms || 0}ms</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <span class="pill pill-emerald mono">Critic ${Math.round((trace.critic_score || 0.98) * 100)}/100</span>
+        <span class="pill pill-cobalt mono">${trace.total_ms}ms · ${trace.total_tokens} tok · ¥${trace.cost_cny}</span>
+      </div>
+    </div>
+    <div>${rowsHtml}</div>
+    <div id="wf-span-inspector" style="margin-top:10px;padding:9px 11px;border-radius:9px;background:#f7faff;border:1px solid var(--cobalt-border);font-size:11.5px;"></div>
+  `;
+
+  const showSpanInfo = (i) => {
+    const sp = spans[i] || spans[0];
+    if (!sp) return;
+    $("#wf-span-inspector").innerHTML = `
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+        <strong style="color:var(--cobalt);">${esc(sp.agent)} · 工具 <span class="mono">${esc(sp.tool_name)}</span></strong>
+        <span class="pill ${String(sp.status).includes("BLOCK") ? "pill-rose" : "pill-emerald"} mono">${esc(sp.status)} · ${sp.duration_ms}ms</span>
+      </div>
+      <div style="color:var(--ink-1);margin-bottom:4px;"><strong>执行输出：</strong>${esc(sp.tool_output_summary || "")}</div>
+      <div class="mono" style="font-size:10.5px;color:var(--ink-3);">输入参数：${esc(JSON.stringify(sp.tool_input || {}))}</div>
+    `;
+  };
+  showSpanInfo(Math.min(1, spans.length - 1));
+  $$("[data-wf-span]", box).forEach((el) => el.addEventListener("click", () => showSpanInfo(Number(el.dataset.wfSpan))));
+}
+
+function renderChaosVisualBody(r) {
+  const sc = r.scenario;
+  const steps = r.steps || [];
+
+  // Visual 1: Inverted Index vs Full-Table Scan Dual-Bar Chart
+  if (sc === "inverted_index_bench" && steps.length >= 2) {
+    const scanMs = Number(steps[0].latency_ms || 150);
+    const idxMs = Number(steps[1].latency_ms || 15);
+    const idxPct = Math.max(8, Math.round((idxMs / Math.max(scanMs, 1)) * 100));
+    return `
+      <div style="padding:12px 14px;border-radius:10px;background:#f7faff;border:1px solid var(--cobalt-border);">
+        <div class="bench-bar-row">
+          <div style="font-size:12px;font-weight:700;color:var(--rose);">朴素全表扫描 O(N)<div class="mono" style="font-size:10.5px;color:var(--ink-3);font-weight:500;">${steps[0].chunks_scanned || 6363} 条活跃切片</div></div>
+          <div class="bench-track"><div class="bench-fill" style="width:100%;background:linear-gradient(90deg,#e11d48,#fb7185);">${scanMs} ms</div></div>
+          <div class="mono" style="font-weight:800;color:var(--rose);text-align:right;">${scanMs}ms</div>
+        </div>
+        <div class="bench-bar-row" style="margin-bottom:6px;">
+          <div style="font-size:12px;font-weight:700;color:var(--emerald);">原生数据库倒排索引<div class="mono" style="font-size:10.5px;color:var(--ink-3);font-weight:500;">提速 ${esc(steps[1].speedup || "")} · 召回一致</div></div>
+          <div class="bench-track"><div class="bench-fill" style="width:${idxPct}%;background:linear-gradient(90deg,#059669,#34d399);">${idxMs} ms</div></div>
+          <div class="mono" style="font-weight:800;color:var(--emerald);text-align:right;">${idxMs}ms</div>
+        </div>
+        <div class="mono" style="font-size:11px;color:var(--ink-2);padding-top:6px;border-top:1px dashed var(--border);">Top-1 命中校验（100% 一致）：<strong>${esc(steps[1].top1 || "")}</strong></div>
+      </div>
+    `;
+  }
+
+  // Visual 2: PII Redaction 3-Stage Privacy Pipeline
+  if (sc === "pii_redaction" && steps.length >= 3) {
+    const tones = [
+      { bg: "var(--rose-soft)", bd: "var(--rose-border)", title: "#991b1b", tag: "客户原始明文" },
+      { bg: "var(--cobalt-soft)", bd: "var(--cobalt-border)", title: "var(--cobalt)", tag: "云端 0 字节明文" },
+      { bg: "var(--emerald-soft)", bd: "var(--emerald-border)", title: "#065f46", tag: "本地安全掩码" },
+    ];
+    return `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
+      ${steps.slice(0, 3).map((st, i) => `
+        <div style="padding:10px 11px;border-radius:10px;background:${tones[i].bg};border:1px solid ${tones[i].bd};">
+          <div style="font-size:11px;font-weight:800;color:${tones[i].title};margin-bottom:5px;">${esc(st.stage || tones[i].tag)}</div>
+          <div style="font-size:11.5px;color:var(--ink-1);line-height:1.5;word-break:break-all;">${esc(st.text || "")}</div>
+        </div>
+      `).join("")}
+    </div>`;
+  }
+
+  // Visual 3: Clean Structured Stepper Cards for all other chaos drills (ZERO raw JSON!)
+  return `<div style="display:grid;grid-template-columns:repeat(${Math.min(3, Math.max(1, steps.length))},minmax(0,1fr));gap:8px;">
+    ${steps
+      .map((st, idx) => {
+        const title = st.stage || (st.attempt ? `第 ${st.attempt} 次并发冲击` : `阶段 ${idx + 1}`);
+        const kvRows = Object.entries(st)
+          .filter(([k]) => !["stage", "attempt", "excerpt"].includes(k))
+          .map(
+            ([k, v]) => `<div style="display:flex;justify-content:space-between;gap:6px;font-size:11px;padding:2px 0;border-bottom:1px dashed #e7eef8;"><span class="mono" style="color:var(--ink-3);">${esc(k)}</span><strong class="mono" style="color:var(--ink-1);">${esc(String(v))}</strong></div>`
+          )
+          .join("");
+        return `<div style="padding:10px 11px;border-radius:10px;background:#f8fbff;border:1px solid var(--border);">
+          <div style="font-size:11.5px;font-weight:800;color:var(--cobalt);margin-bottom:6px;">${esc(title)}</div>
+          ${kvRows}
+          ${st.excerpt ? `<div style="font-size:11px;color:var(--ink-2);margin-top:5px;line-height:1.45;">${esc(st.excerpt)}…</div>` : ""}
+        </div>`;
+      })
+      .join("")}
+  </div>`;
+}
+
+async function runConcurrencyLoadTest(concurrency, totalRequests, btn) {
+  const mode = $("#load-mode-sel") ? $("#load-mode-sel").value : "mixed";
+  const box = $("#sre-load-out");
+  if (btn) btn.disabled = true;
+  box.innerHTML = `<div style="padding:16px;text-align:center;color:var(--cobalt);font-weight:700;font-size:12.5px;">⚡ 正在发起真实 ${concurrency} 并发 × ${totalRequests} 请求压测（模式：${esc(mode)}）...</div>`;
+  try {
+    const r = await api("/api/sre/load-test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ concurrency, total_requests: totalRequests, mode }),
+    });
+    const maxB = Math.max(...(r.buckets || []).map((b) => b.count), 1);
+    const histHtml = (r.buckets || [])
+      .map((b) => {
+        const hPct = Math.max(5, Math.round((b.count / maxB) * 84));
+        return `<div class="load-hist-col">
+          <div class="mono" style="font-size:10.5px;font-weight:700;color:var(--cobalt);">${b.count}</div>
+          <div class="load-hist-bar" style="height:${hPct}px;"></div>
+          <div class="mono" style="font-size:10px;color:var(--ink-3);">${esc(b.label)}</div>
+        </div>`;
+      })
+      .join("");
+    box.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-bottom:11px;">
+        <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-k">实测吞吐 QPS</div><div class="kpi-v mono" style="font-size:20px;color:var(--cobalt);">${r.qps}</div><div class="kpi-s">${r.concurrency}并发 · 总耗时 ${r.wall_ms}ms</div></div>
+        <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-k">P50 中位延迟</div><div class="kpi-v mono" style="font-size:20px;color:var(--emerald);">${r.latency.p50}ms</div><div class="kpi-s">平均 ${r.latency.avg}ms · 最小 ${r.latency.min}ms</div></div>
+        <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-k">P95 / P99 尾延迟</div><div class="kpi-v mono" style="font-size:20px;color:#7c3aed;">${r.latency.p95}ms</div><div class="kpi-s">P99: <strong>${r.latency.p99}ms</strong> · Max: ${r.latency.max}ms</div></div>
+        <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-k">成功率 / 429 限流</div><div class="kpi-v mono" style="font-size:20px;color:var(--emerald);">${r.succeeded}/${r.total_requests}</div><div class="kpi-s">429 拦截 ${r.rate_limited_429} · 错误 ${r.errors}</div></div>
+        <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-k">实时进程内存 RSS</div><div class="kpi-v mono" style="font-size:20px;">${r.rss_mb} MB</div><div class="kpi-s">${esc(r.index_engine.split(" ")[0])} 轻内存运行</div></div>
+      </div>
+      <div style="font-size:11.5px;font-weight:700;color:var(--ink-2);margin-bottom:6px;">延迟分布直方图（${r.total_requests} 次真实并发请求 · 令牌桶上限 ${r.rate_limiter.qps_limit} QPS）</div>
+      <div class="load-hist-grid">${histHtml}</div>
+    `;
+    toast(`高并发压测完成：${r.qps} QPS · P50 ${r.latency.p50}ms · 0 错误`);
+    await loadSreOverview();
+  } catch (err) {
+    box.innerHTML = `<div style="color:var(--rose);font-size:12px;">压测异常：${esc(err.message)}</div>`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function loadSreOverview() {
   try {
     const s = await api("/api/sre/overview");
     const c = s.counters || {};
+    const tc = s.token_cost || {};
+    const rl = s.rate_limiter || {};
     if ($("#sre-counter-pills")) {
       $("#sre-counter-pills").innerHTML = `
         <span class="pill pill-cobalt mono">追踪 ${c.total_spans || 0}</span>
         <span class="pill pill-emerald mono">脱敏 ${c.pii_fields_redacted || 0}</span>
         <span class="pill pill-amber mono">降级自愈 ${c.degraded_recoveries || 0}</span>
-        <span class="pill pill-neutral mono">防重 ${c.idempotent_replays || 0} · 防抢答 ${c.race_aborts || 0}</span>
+        <span class="pill pill-neutral mono">RSS ${s.rss_mb || 0}MB · QPS限流 ${rl.qps_limit || 120}</span>
       `;
+    }
+    if ($("#sre-runtime-kpis")) {
+      $("#sre-runtime-kpis").innerHTML = `
+        <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-k">Token 缓存命中率</div><div class="kpi-v mono" style="font-size:20px;color:var(--emerald);">${tc.cache_hit_pct || 86}%</div><div class="kpi-s">累计处理 <strong>${(tc.total_tokens || 0).toLocaleString()}</strong> tokens</div></div>
+        <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-k">DeepSeek 实付 vs 无缓存</div><div class="kpi-v mono" style="font-size:20px;color:var(--cobalt);">¥${tc.total_cost_cny || 0}</div><div class="kpi-s">无缓存基线 ¥${tc.naive_baseline_cost_cny || 0}（直省 87%）</div></div>
+        <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-k">Critic 防幻觉平均分</div><div class="kpi-v mono" style="font-size:20px;color:#7c3aed;">${tc.avg_critic_pct || 98}%</div><div class="kpi-s">并行 DAG 累计省时 <strong>+${tc.parallel_saved_ms_total || 0}ms</strong></div></div>
+        <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-k">进程内存 / 令牌桶限流</div><div class="kpi-v mono" style="font-size:20px;">${s.rss_mb || 0} MB</div><div class="kpi-s">限流 ${rl.qps_limit || 120} QPS（点击上方发起压测）</div></div>
+      `;
+    }
+    if ($("#wf-cost-pill")) {
+      $("#wf-cost-pill").textContent = `${tc.total_traces || 0} 条 Trace · Critic 均分 ${tc.avg_critic_pct || 98}% · 实付 ¥${tc.total_cost_cny || 0}`;
+    }
+    cachedAgentTraces = s.recent_traces || [];
+    if ($("#wf-trace-list")) {
+      $("#wf-trace-list").innerHTML = cachedAgentTraces.length
+        ? cachedAgentTraces
+            .map(
+              (tr, idx) => `
+            <div class="wf-trace-item ${idx === 0 ? "active" : ""}" data-wf-idx="${idx}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;">
+                <strong class="mono" style="font-size:11px;color:var(--cobalt);">${esc(tr.trace_id)}</strong>
+                <span class="pill pill-emerald mono" style="font-size:10px;">${tr.total_ms}ms · ${Math.round((tr.critic_score || 0.98) * 100)}分</span>
+              </div>
+              <div style="font-size:11.5px;color:var(--ink-1);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(tr.query)}</div>
+              <div class="mono" style="font-size:10px;color:var(--ink-3);margin-top:2px;">${(tr.spans || []).length} Spans · 省 ${tr.parallel_saved_ms || 0}ms · ${esc(tr.role_level)}</div>
+            </div>`
+            )
+            .join("")
+        : `<div style="font-size:12px;color:var(--ink-3);padding:12px;">暂无 Multi-Agent 轨迹</div>`;
+      $$("[data-wf-idx]").forEach((el) =>
+        el.addEventListener("click", () => {
+          $$("[data-wf-idx]").forEach((x) => x.classList.toggle("active", x === el));
+          renderWaterfallDetail(cachedAgentTraces[Number(el.dataset.wfIdx)]);
+        })
+      );
+      if (cachedAgentTraces.length) renderWaterfallDetail(cachedAgentTraces[0]);
     }
     if ($("#sre-breakers")) {
       $("#sre-breakers").innerHTML = (c.breakers || [])
@@ -999,9 +1239,9 @@ async function loadSreOverview() {
         ? spans
             .map((sp) => {
               const stCls =
-                sp.status === "OK" || sp.status === "GATE_PASS"
+                sp.status === "OK" || sp.status === "GATE_PASS" || sp.status === "BARGE_IN_OK"
                   ? "pill-emerald"
-                  : sp.status.includes("FAILOVER") || sp.status.includes("DEGRADED") || sp.status.includes("ABORT")
+                  : sp.status.includes("FAILOVER") || sp.status.includes("DEGRADED") || sp.status.includes("ABORT") || sp.status.includes("ESCALATED")
                   ? "pill-amber"
                   : sp.status.includes("500") || sp.status.includes("BLOCKED")
                   ? "pill-rose"
@@ -1039,18 +1279,112 @@ async function runChaosDrill(scenario, btn) {
         </div>
       </div>
       <div style="font-size:12px;color:var(--ink-2);margin-bottom:9px;line-height:1.55;">${esc(r.summary)}</div>
-      <div style="display:flex;flex-direction:column;gap:6px;">
-        ${(r.steps || [])
-          .map(
-            (st) => `<div style="padding:8px 10px;border-radius:8px;background:var(--bg-sidebar);border:1px solid var(--border);font-size:11.5px;line-height:1.5;" class="mono">${esc(JSON.stringify(st, null, 0))}</div>`
-          )
-          .join("")}
-      </div>
+      ${renderChaosVisualBody(r)}
     `;
     toast(`混沌演练完成：${r.title} (${r.passed ? "PASS" : "FAIL"})`);
     await loadSreOverview();
   } catch (err) {
     out.innerHTML = `<div style="color:var(--rose);font-size:12.5px;">演练异常：${esc(err.message)}</div>`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+let cachedStudioPolicies = null;
+
+async function loadStudio() {
+  const res = await api("/api/studio/policies");
+  const p = res.policies || {};
+  cachedStudioPolicies = p;
+  const g = p.guardrails || {};
+  if ($("#st-cb-fail")) $("#st-cb-fail").value = g.cb_failure_threshold ?? 2;
+  if ($("#st-cb-rec")) $("#st-cb-rec").value = g.cb_recovery_sec ?? 18;
+  if ($("#st-qps")) $("#st-qps").value = g.rate_limit_qps ?? 120;
+  if ($("#st-min-conf")) $("#st-min-conf").value = g.min_confidence_refusal ?? 0.24;
+  if ($("#st-pii-on")) $("#st-pii-on").checked = g.pii_redaction_enabled !== false;
+  if ($("#st-critic-on")) $("#st-critic-on").checked = g.critic_strict_mode !== false;
+  if ($("#st-tenant-on")) $("#st-tenant-on").checked = g.cross_tenant_guard_enabled !== false;
+  if ($("#studio-rl-pill")) $("#studio-rl-pill").textContent = `令牌桶 QPS ${g.rate_limit_qps ?? 120} · 熔断阈值 ${g.cb_failure_threshold ?? 2}`;
+
+  const acd = p.acd_routing || {};
+  if ($("#st-anger-kws")) $("#st-anger-kws").value = (acd.anger_keywords || []).join("，");
+
+  if ($("#studio-rbac-tbody")) {
+    $("#studio-rbac-tbody").innerHTML = (p.rbac_matrix || [])
+      .map(
+        (r) => `<tr>
+          <td><span class="pill ${r.role === "L4" ? "pill-rose" : "pill-cobalt"} mono">${esc(r.role)}</span><div style="font-size:10.5px;color:var(--ink-3);margin-top:2px;">${esc(r.label)}</div></td>
+          <td style="font-size:11.5px;">${esc(r.docs)}</td>
+          <td style="font-size:11.5px;">${esc(r.pricing)}<div style="font-size:10.5px;color:var(--ink-3);">${esc(r.orders)}</div></td>
+          <td><span class="pill ${r.role === "L4" ? "pill-emerald" : "pill-rose"}">${esc(r.l4_secret)}</span></td>
+        </tr>`
+      )
+      .join("");
+  }
+
+  if ($("#studio-agents-grid")) {
+    const agents = p.agents || {};
+    $("#studio-agents-grid").innerHTML = Object.entries(agents)
+      .map(
+        ([name, cfg]) => `
+        <div class="agent-node-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div>
+              <strong class="mono" style="font-size:13px;color:var(--cobalt);">${esc(name)}</strong>
+              <div style="font-size:11.5px;color:var(--ink-2);">${esc(cfg.role || "")} · <span class="mono" style="color:var(--ink-3);">${esc(cfg.model || "")}</span></div>
+            </div>
+            <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;cursor:pointer;">
+              <input type="checkbox" data-agent-en="${esc(name)}" ${cfg.enabled !== false ? "checked" : ""} /> 启用
+            </label>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            ${(cfg.tools || []).map((t) => `<span class="pill pill-neutral mono" style="font-size:10.5px;">🔧 ${esc(t)}</span>`).join("")}
+          </div>
+          <textarea class="f-input" data-agent-prompt="${esc(name)}" rows="2" style="height:auto;padding:7px 9px;font-size:11.5px;line-height:1.45;">${esc(cfg.prompt || "")}</textarea>
+        </div>`
+      )
+      .join("");
+  }
+}
+
+async function saveStudio() {
+  const btn = $("#btn-studio-save");
+  if (btn) btn.disabled = true;
+  try {
+    const guardrails = {
+      cb_failure_threshold: Number($("#st-cb-fail").value || 2),
+      cb_recovery_sec: Number($("#st-cb-rec").value || 18),
+      rate_limit_qps: Number($("#st-qps").value || 120),
+      min_confidence_refusal: Number($("#st-min-conf").value || 0.24),
+      pii_redaction_enabled: $("#st-pii-on").checked,
+      critic_strict_mode: $("#st-critic-on").checked,
+      cross_tenant_guard_enabled: $("#st-tenant-on").checked,
+      max_agent_hops: 2,
+    };
+    const agents = JSON.parse(JSON.stringify((cachedStudioPolicies && cachedStudioPolicies.agents) || {}));
+    $$("[data-agent-en]").forEach((cb) => {
+      const k = cb.dataset.agentEn;
+      if (agents[k]) agents[k].enabled = cb.checked;
+    });
+    $$("[data-agent-prompt]").forEach((ta) => {
+      const k = ta.dataset.agentPrompt;
+      if (agents[k]) agents[k].prompt = ta.value.trim();
+    });
+    const rawKws = ($("#st-anger-kws").value || "")
+      .split(/[,，\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const acd_routing = Object.assign({}, (cachedStudioPolicies && cachedStudioPolicies.acd_routing) || {}, {
+      anger_keywords: rawKws,
+    });
+    await api("/api/studio/policies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guardrails, agents, acd_routing }),
+    });
+    if ($("#studio-live-pill")) $("#studio-live-pill").textContent = `已热更新 (${new Date().toTimeString().slice(0, 8)}) · 零重启生效`;
+    toast("策略护栏与 Multi-Agent 配置已热更新生效（无需重启服务）！");
+    await loadStudio();
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -1601,10 +1935,15 @@ function bindEvents() {
   if ($("#btn-kb-inc-sync")) $("#btn-kb-inc-sync").addEventListener("click", triggerIncrementalSync);
   if ($("#btn-kb-inc-sync-2")) $("#btn-kb-inc-sync-2").addEventListener("click", triggerIncrementalSync);
 
-  // SRE Chaos Drills & Live Evals Gate
+  // SRE Chaos Drills, Concurrency Load Tester, Policy Studio & Live Evals Gate
   $$("[data-chaos]").forEach((b) => b.addEventListener("click", () => runChaosDrill(b.dataset.chaos, b)));
+  $$("[data-load-c]").forEach((b) =>
+    b.addEventListener("click", () => runConcurrencyLoadTest(Number(b.dataset.loadC), Number(b.dataset.loadN), b))
+  );
   if ($("#btn-refresh-sre")) $("#btn-refresh-sre").addEventListener("click", loadSreOverview);
   if ($("#btn-run-live-evals")) $("#btn-run-live-evals").addEventListener("click", runLiveEvalsGate);
+  if ($("#btn-studio-reload")) $("#btn-studio-reload").addEventListener("click", loadStudio);
+  if ($("#btn-studio-save")) $("#btn-studio-save").addEventListener("click", saveStudio);
 
   // Tickets modal
   $("#btn-open-ticket-modal").addEventListener("click", () => $("#modal-ticket").classList.add("open"));

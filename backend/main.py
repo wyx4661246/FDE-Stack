@@ -57,12 +57,16 @@ from .graph_rag import (
 )
 from .knowledge_corpus import run_incremental_hash_sync, seed_enterprise_corpus_if_needed
 from .llm_client import chat_completion, resolve_llm_config, test_llm_connection
+from .load_tester import get_process_memory_mb, run_concurrency_load_test
+from .multi_agent import get_recent_agent_traces, get_token_cost_summary
+from .policy_studio import get_active_policies, load_studio_policies, save_studio_policies
 from .rag_engine import ROLE_META, run_fde_rag, run_naive_rag
 from .resilience import (
     CB_BACKUP_LLM,
     CB_PRIMARY_LLM,
     CB_QDRANT,
     PIIGuard,
+    RATE_LIMITER,
     abort_active_ai_task,
     check_idempotency,
     get_recent_spans,
@@ -79,6 +83,7 @@ from .vector_store import (
     sync_all_documents_to_qdrant,
     update_doc_lifecycle_in_qdrant,
 )
+from .voice_service import synthesize_voice_reply
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT_DIR / "web"
@@ -120,6 +125,7 @@ async def request_trace_middleware(request: Request, call_next):
 init_db()
 seed_if_empty()
 seed_enterprise_corpus_if_needed()
+load_studio_policies()
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -1660,7 +1666,121 @@ async def sre_overview():
         "qdrant": q_stat,
         "counters": counters,
         "spans": spans,
+        "rss_mb": get_process_memory_mb(),
+        "rate_limiter": RATE_LIMITER.snapshot(),
+        "token_cost": get_token_cost_summary(),
+        "recent_traces": get_recent_agent_traces(10),
     }
+
+
+class LoadTestReq(BaseModel):
+    concurrency: int = 20
+    total_requests: int = 60
+    mode: str = "mixed"
+
+
+@app.post("/api/sre/load-test")
+async def api_sre_load_test(req: LoadTestReq):
+    return await run_concurrency_load_test(
+        concurrency=req.concurrency,
+        total_requests=req.total_requests,
+        mode=req.mode,
+    )
+
+
+@app.get("/api/sre/traces")
+def api_sre_traces(limit: int = 12):
+    return {
+        "ok": True,
+        "items": get_recent_agent_traces(min(limit, 30)),
+        "token_cost": get_token_cost_summary(),
+        "rss_mb": get_process_memory_mb(),
+        "rate_limiter": RATE_LIMITER.snapshot(),
+    }
+
+
+@app.get("/api/studio/policies")
+def api_get_studio_policies():
+    return {"ok": True, "policies": get_active_policies(), "rate_limiter": RATE_LIMITER.snapshot()}
+
+
+class StudioPoliciesReq(BaseModel):
+    guardrails: Optional[Dict[str, Any]] = None
+    agents: Optional[Dict[str, Any]] = None
+    acd_routing: Optional[Dict[str, Any]] = None
+    operator: str = "王工 · 架构管理员"
+
+
+@app.post("/api/studio/policies")
+def api_save_studio_policies(req: StudioPoliciesReq):
+    patch = {}
+    if req.guardrails is not None:
+        patch["guardrails"] = req.guardrails
+    if req.agents is not None:
+        patch["agents"] = req.agents
+    if req.acd_routing is not None:
+        patch["acd_routing"] = req.acd_routing
+    updated = save_studio_policies(patch, operator=req.operator)
+    return {"ok": True, "policies": updated, "rate_limiter": RATE_LIMITER.snapshot()}
+
+
+class VoiceTurnReq(BaseModel):
+    text: str
+    conv_id: str = "conv-001"
+    role_level: str = "L2"
+    order_ref: str = "ORD-2026-08914"
+    customer_company: str = "宏达机电制造集团"
+
+
+@app.post("/api/voice/turn")
+async def api_voice_turn(req: VoiceTurnReq):
+    t0 = time.perf_counter()
+    res = await run_fde_rag(
+        req.text,
+        role_level=req.role_level,
+        actor="全双工语音客户",
+        order_ref=req.order_ref,
+        customer_company=req.customer_company,
+    )
+    tts = await synthesize_voice_reply(res.get("answer", ""))
+    total_ms = round((time.perf_counter() - t0) * 1000, 1)
+    record_span(
+        f"vox-{uuid.uuid4().hex[:8]}",
+        "/api/voice/turn",
+        f"VoiceAI({tts['engine']})",
+        "OK",
+        total_ms,
+        detail=f"全双工语音回合完成：「{req.text[:28]}」 -> 合成 {len(tts['speech_text'])} 字 ({total_ms}ms)",
+    )
+    return {
+        "ok": True,
+        "answer": res.get("answer", ""),
+        "speech_text": tts["speech_text"],
+        "audio_url": tts["audio_url"],
+        "tts_engine": tts["engine"],
+        "rich_card": res.get("rich_card"),
+        "citations": res.get("citations", []),
+        "agent_dag": (res.get("trace") or {}).get("agent_dag"),
+        "latency_ms": total_ms,
+    }
+
+
+class VoiceBargeInReq(BaseModel):
+    interrupted_at_ms: float = 18.0
+    reason: str = "user_speech_detected"
+
+
+@app.post("/api/voice/barge-in")
+def api_voice_barge_in(req: VoiceBargeInReq):
+    record_span(
+        f"brg-{uuid.uuid4().hex[:8]}",
+        "/api/voice/barge-in",
+        "VoiceFullDuplex-BargeIn",
+        "BARGE_IN_OK",
+        round(req.interrupted_at_ms, 1),
+        detail=f"全双工语音中途打断 ({req.reason})，{round(req.interrupted_at_ms, 1)}ms 掐断 TTS 播报并立即切换收音",
+    )
+    return {"ok": True, "interrupted_at_ms": round(req.interrupted_at_ms, 1)}
 
 
 class ChaosDrillReq(BaseModel):

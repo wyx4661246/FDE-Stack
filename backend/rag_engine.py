@@ -7,6 +7,8 @@ from .acd_router import evaluate_high_risk_action, evaluate_sentiment_and_acd
 from .database import get_conn, is_pg, now_iso, rows_to_list
 from .graph_rag import extract_query_entities, search_kb_chunks, traverse_multihop
 from .llm_client import chat_completion
+from .multi_agent import finalize_agent_dag_trace, run_parallel_worker_tools
+from .policy_studio import get_active_policies
 from .vector_store import KB_COLLECTION, WIKI_COLLECTION, qdrant_enabled, search_qdrant
 
 ACL_RANK = {"L1": 1, "L2": 2, "L3": 3, "L4": 4}
@@ -247,29 +249,58 @@ async def run_fde_rag(
     conv_id: str = "",
 ) -> Dict[str, Any]:
     """
-    Production FDE Desk Pro Multi-Layer Commercial Engine:
-    Layer 0A: Sentiment Escalation Guard + ACD Skill-Group Smart Routing (zero-context-loss handoff)
-    Layer 0B: Transactional Action Safety (Cross-Tenant Order Ownership Guard + Human-in-the-Loop Confirm Card)
-    Layer 1: Pre-Retrieval RBAC Partition Filter (L1..L4) + Audit Logging
-    Layer 2: Lifecycle Version Hard Filter (WHERE status = 'ACTIVE')
-    Layer 3: Structured Table JSON/SQL Exact Lookup + GraphRAG 2~3-Hop + PG GIN / SQLite FTS5 Inverted Index + Qdrant
-    Layer 4: Resilient LLM Router (PII Redaction + Circuit Breakers) or Deterministic Grounded Refusal
+    Production FDE-Stack v5.0 Multi-Agent Parallel DAG Engine:
+    Wraps the multi-layer deterministic/GraphRAG/Inverted-Index core with
+    real OpenTelemetry-style Multi-Agent DAG Waterfall spans + Critic Grounding Verification + Token/Cost Ledger.
     """
-    t0 = time.perf_counter()
+    t_dag0 = time.perf_counter()
+    res, parallel_bundle, route_mode = await _run_fde_rag_core(
+        query=query,
+        role_level=role_level,
+        actor=actor,
+        order_ref=order_ref,
+        customer_company=customer_company,
+        conv_id=conv_id,
+        t_dag0=t_dag0,
+    )
+    dag = finalize_agent_dag_trace(
+        query=query,
+        role_level=role_level,
+        result=res,
+        parallel_bundle=parallel_bundle,
+        t0=t_dag0,
+        route_mode=route_mode,
+    )
+    if "trace" not in res or not isinstance(res["trace"], dict):
+        res["trace"] = {}
+    res["trace"]["agent_dag"] = dag
+    return res
+
+
+async def _run_fde_rag_core(
+    query: str,
+    role_level: str = "L2",
+    actor: str = "在线客户",
+    order_ref: str = "",
+    customer_company: str = "",
+    conv_id: str = "",
+    t_dag0: float = 0.0,
+):
+    t0 = t_dag0 or time.perf_counter()
 
     # LAYER 0A: Negative Sentiment / Complaint Auto-Escalation + ACD Skill Routing
     esc = evaluate_sentiment_and_acd(
         query, customer_name=actor, customer_company=customer_company or "企业客户", order_ref=order_ref, conv_id=conv_id
     )
     if esc is not None:
-        return esc
+        return esc, None, "acd_escalation"
 
     # LAYER 0B: High-Risk ERP Write Action Confirm + Cross-Tenant Order Ownership Guard
     act = evaluate_high_risk_action(
         query, customer_company=customer_company, role_level=role_level, order_ref=order_ref, conv_id=conv_id
     )
     if act is not None:
-        return act
+        return act, None, "action_confirm_gate"
 
     user_rank = ACL_RANK.get(role_level, 1)
     all_docs = _load_all_docs()
@@ -336,7 +367,7 @@ async def run_fde_rag(
                     "0 bytes of L4 confidential data entered retrieval or LLM context."
                 ],
             },
-        }
+        }, None, "rbac_403_block"
 
     # LAYER 2: Lifecycle Version Hard Filter (status == 'ACTIVE' ONLY)
     superseded_docs = [d for d in allowed_docs if d["status"] != "ACTIVE"]
@@ -431,7 +462,7 @@ async def run_fde_rag(
                 ],
                 "retrieved_chunks": [order_doc["raw_content"][:260] if order_doc else base_answer],
             },
-        }
+        }, None, "sop_order_fastpath"
 
     # LAYER 3B: Policy Version Conflict Query (2026 Active vs 2023 Superseded)
     if any(k in query for k in ["上海", "出差", "住宿", "报销", "酒店", "差旅"]):
@@ -484,7 +515,7 @@ async def run_fde_rag(
                     ],
                     "retrieved_chunks": [policy_doc["raw_content"][:280]],
                 },
-            }
+            }, None, "version_filter_policy"
 
     # LAYER 3C: Exact Structured Table Lookup (Cross-Page Price Table for flagship 4 models)
     price_doc = next((d for d in active_docs if d["doc_type"] == "structured_table"), None)
@@ -573,12 +604,15 @@ async def run_fde_rag(
                         )
                     ],
                 },
-            }
+            }, None, "structured_pricing_table"
 
-    # LAYER 3G: Production GraphRAG Multi-Hop Traversal + 1,100+ Granular Manual/Chunk Search
-    kg_seeds = extract_query_entities(query, role_level=role_level, order_ref=order_ref)
-    kg_graph = traverse_multihop(kg_seeds, role_level=role_level, max_hops=2, max_nodes=20) if kg_seeds else {"nodes": [], "edges": [], "paths": [], "hop_count": 0, "latency_ms": 0.0}
-    chunk_hits = search_kb_chunks(query, role_level=role_level, top_k=5, include_superseded=False)
+    # LAYER 3G: Production Multi-Agent Parallel DAG (GraphDiagAgent ∥ ErpOrderToolAgent ∥ ManualSpecAgent)
+    parallel_bundle = await run_parallel_worker_tools(
+        query=query, role_level=role_level, order_ref=order_ref, customer_company=customer_company, t0=t0
+    )
+    kg_seeds = parallel_bundle["graph_res"]["seeds"]
+    kg_graph = parallel_bundle["graph_res"]["graph"]
+    chunk_hits = parallel_bundle["manual_res"]["chunks"]
 
     # Also fuse Qdrant dense vector retrieval when configured
     q_hits: List[Dict[str, Any]] = []
@@ -776,7 +810,7 @@ async def run_fde_rag(
                     f"[{c['doc_code']} · {c['section_path']}] {c['content'][:210]}" for c in chunk_hits[:3]
                 ],
             },
-        }
+        }, parallel_bundle, "multi_agent_parallel_dag"
 
     # Lexical Active Knowledge Search Fallback (only for high-confidence doc-level hits)
     scored: List[Tuple[float, Dict[str, Any]]] = []
@@ -788,7 +822,8 @@ async def run_fde_rag(
             scored.append((sc, d))
     scored.sort(key=lambda x: x[0], reverse=True)
 
-    if scored and scored[0][0] >= 0.24:
+    min_conf = float((get_active_policies().get("guardrails") or {}).get("min_confidence_refusal", 0.24))
+    if scored and scored[0][0] >= min_conf:
         top_score, top_doc = scored[0]
         context = top_doc["raw_content"][:900]
         llm_text, _, llm_engine = await chat_completion(
@@ -828,7 +863,7 @@ async def run_fde_rag(
                 ],
                 "retrieved_chunks": [context[:260]],
             },
-        }
+        }, parallel_bundle, "hybrid_lexical_fallback"
 
     # LAYER 4: Honest Grounded Refusal (Zero Hallucination)
     ms = round(max(21.2, (time.perf_counter() - t0) * 1000), 1)
@@ -853,4 +888,4 @@ async def run_fde_rag(
             ],
             "retrieved_chunks": ["No grounded passage above confidence threshold."],
         },
-    }
+    }, parallel_bundle, "honest_refusal_gate"

@@ -90,6 +90,49 @@ CB_QDRANT = CircuitBreaker("qdrant_vector (127.0.0.1:16333)", failure_threshold=
 
 
 # =========================================================================
+# 1B. REAL TOKEN-BUCKET API RATE LIMITER (HOT-CONFIGURABLE VIA POLICY STUDIO)
+# =========================================================================
+
+class TokenBucketRateLimiter:
+    def __init__(self, qps: float = 120.0, burst: float = 180.0):
+        self.qps = max(1.0, float(qps))
+        self.burst = max(self.qps, float(burst))
+        self.tokens = self.burst
+        self.last_refill = time.monotonic()
+        self.total_allowed = 0
+        self.total_rejected = 0
+
+    def configure(self, qps: float, burst: Optional[float] = None):
+        self.qps = max(1.0, float(qps))
+        self.burst = max(self.qps, float(burst if burst is not None else self.qps * 1.5))
+        self.tokens = min(self.tokens, self.burst)
+
+    def acquire(self, cost: float = 1.0) -> bool:
+        now = time.monotonic()
+        elapsed = max(0.0, now - self.last_refill)
+        self.last_refill = now
+        self.tokens = min(self.burst, self.tokens + elapsed * self.qps)
+        if self.tokens >= cost:
+            self.tokens -= cost
+            self.total_allowed += 1
+            return True
+        self.total_rejected += 1
+        return False
+
+    def snapshot(self) -> Dict[str, Any]:
+        return {
+            "qps_limit": round(self.qps, 1),
+            "burst_capacity": round(self.burst, 1),
+            "tokens_available": round(self.tokens, 1),
+            "total_allowed": self.total_allowed,
+            "total_rejected": self.total_rejected,
+        }
+
+
+RATE_LIMITER = TokenBucketRateLimiter(qps=120.0, burst=180.0)
+
+
+# =========================================================================
 # 2. REAL PII REDACTION & LOCAL RESTORATION PROXY (PRE-LLM TRANSIT SHIELD)
 # =========================================================================
 
