@@ -24,7 +24,7 @@ SALES_SKILL_KEYWORDS = [
 ]
 
 MUTATE_DISPATCH_KEYWORDS = ["发备机", "寄备机", "先行备机", "立刻发一台", "发一台备机", "安排备机", "补发备件", "发备件", "加急发备件", "立即发货"]
-MUTATE_CANCEL_KEYWORDS = ["取消订单", "申请退款", "全额退款", "退货退款", "帮我退单", "撤销订单"]
+MUTATE_CANCEL_KEYWORDS = ["取消订单", "申请退款", "全额退款", "退货退款", "帮我退单", "撤销订单", "取消退款", "直接取消"]
 
 
 def classify_acd_skill(query: str, is_complaint: bool = False) -> Dict[str, str]:
