@@ -386,8 +386,12 @@ def search_kb_chunks(
     with get_conn() as conn:
         if is_pg():
             # Tier-A: High-selectivity exact engineering code postings (guarantees manual chapters enter recall pool!)
-            if code_terms:
-                tsq_code = " | ".join(code_terms)
+            safe_codes = list(dict.fromkeys(
+                re.sub(r"[^a-z0-9_\u4e00-\u9fff]+", "", t) for t in code_terms
+            ))
+            safe_codes = [c for c in safe_codes if c]
+            if safe_codes:
+                tsq_code = " | ".join(safe_codes)
                 where_c = [
                     "to_tsvector('simple', COALESCE(search_tokens, '')) @@ to_tsquery('simple', ?)",
                     f"acl_level IN ({ph_acl})",
@@ -403,7 +407,11 @@ def search_kb_chunks(
                     candidates_by_id[r["chunk_id"]] = r
 
             # Tier-B: Broad GIN inverted-index postings ranked by ts_rank_cd
-            tsq = " | ".join(re.sub(r"[^a-z0-9_\u4e00-\u9fff]+", "", t) for t in terms if re.sub(r"[^a-z0-9_\u4e00-\u9fff]+", "", t))
+            safe_terms = list(dict.fromkeys(
+                re.sub(r"[^a-z0-9_\u4e00-\u9fff]+", "", t) for t in terms
+            ))
+            safe_terms = [t for t in safe_terms if t]
+            tsq = " | ".join(safe_terms)
             if tsq:
                 where = [
                     "to_tsvector('simple', COALESCE(search_tokens, '')) @@ to_tsquery('simple', ?)",

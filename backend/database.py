@@ -1,6 +1,7 @@
 import os
 import re
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +13,7 @@ UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", str(DB_PATH.parent / "uploads")))
 PG_URL = os.getenv("AETHER_PG_URL", "").strip()
 
 _pg_pool = None
+_pg_pool_sem = threading.BoundedSemaphore(20)
 
 
 def is_pg() -> bool:
@@ -94,7 +96,11 @@ class _PGCompatConn:
     def executemany(self, sql: str, seq_of_params):
         cur = self._conn.cursor()
         pg_sql = self._convert_sql(sql)
-        cur.executemany(pg_sql, [tuple(p) for p in seq_of_params])
+        rows = [tuple(p) for p in seq_of_params]
+        if rows:
+            from psycopg2.extras import execute_batch
+
+            execute_batch(cur, pg_sql, rows, page_size=500)
         return _PGCursorWrap(cur)
 
     def executescript(self, script: str):
@@ -122,7 +128,7 @@ def _get_pg_pool():
     if _pg_pool is None:
         from psycopg2 import pool
 
-        _pg_pool = pool.ThreadedConnectionPool(minconn=1, maxconn=6, dsn=PG_URL)
+        _pg_pool = pool.ThreadedConnectionPool(minconn=2, maxconn=20, dsn=PG_URL)
     return _pg_pool
 
 
@@ -131,16 +137,21 @@ def get_conn():
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     if is_pg():
         p = _get_pg_pool()
-        raw = p.getconn()
-        wrapped = _PGCompatConn(raw)
+        _pg_pool_sem.acquire()
+        raw = None
         try:
-            yield wrapped
-            raw.commit()
-        except Exception:
-            raw.rollback()
-            raise
+            raw = p.getconn()
+            wrapped = _PGCompatConn(raw)
+            try:
+                yield wrapped
+                raw.commit()
+            except Exception:
+                raw.rollback()
+                raise
         finally:
-            p.putconn(raw)
+            if raw is not None:
+                p.putconn(raw)
+            _pg_pool_sem.release()
     else:
         conn = sqlite3.connect(str(get_db_path()), check_same_thread=False)
         conn.row_factory = sqlite3.Row
@@ -410,16 +421,21 @@ def init_db() -> None:
             );
             """
         )
+        conn.commit()
         # Safe additive schema migration & indexes for both PG and SQLite
-        try:
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc ON kb_chunks(doc_id)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_kb_chunks_status_acl ON kb_chunks(status, acl_level)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_kb_chunks_hash ON kb_chunks(content_hash)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_kg_edges_src ON kg_edges(src_id)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_kg_edges_dst ON kg_edges(dst_id)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_kg_entities_type ON kg_entities(entity_type)")
-        except Exception:
-            pass
+        for idx_sql in [
+            "CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc ON kb_chunks(doc_id)",
+            "CREATE INDEX IF NOT EXISTS idx_kb_chunks_status_acl ON kb_chunks(status, acl_level)",
+            "CREATE INDEX IF NOT EXISTS idx_kb_chunks_hash ON kb_chunks(content_hash)",
+            "CREATE INDEX IF NOT EXISTS idx_kg_edges_src ON kg_edges(src_id)",
+            "CREATE INDEX IF NOT EXISTS idx_kg_edges_dst ON kg_edges(dst_id)",
+            "CREATE INDEX IF NOT EXISTS idx_kg_entities_type ON kg_entities(entity_type)",
+        ]:
+            try:
+                conn.execute(idx_sql)
+                conn.commit()
+            except Exception:
+                conn.rollback()
         # Safe additive schema migration for search_tokens & native DB inverted index (PG GIN / SQLite FTS5)
         try:
             if is_pg():
@@ -428,6 +444,7 @@ def init_db() -> None:
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_kb_chunks_gin ON kb_chunks USING GIN (to_tsvector('simple', COALESCE(search_tokens, '')))"
                 )
+                conn.commit()
             else:
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()]
                 if "version" not in cols:
@@ -438,8 +455,9 @@ def init_db() -> None:
                 conn.execute(
                     "CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunks_fts USING fts5(chunk_id UNINDEXED, search_tokens, tokenize='unicode61')"
                 )
+                conn.commit()
         except Exception:
-            pass
+            conn.rollback()
 
 
 def now_iso() -> str:
