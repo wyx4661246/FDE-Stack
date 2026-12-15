@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>星枢客服工作台 · AETHER DESK</title>
+  <link rel="stylesheet" href="static/styles.css" />
+  <script src="static/base_prefix.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- LEFT ICON RAIL (Unified AETHER Ice-Blue Rail) -->
+    <nav class="icon-rail" aria-label="主导航">
+      <div class="rail-logo" title="星枢客服工作台 · AETHER DESK">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2"><polygon points="12 2 15.2 8.8 22 12 15.2 15.2 12 22 8.8 15.2 2 12 8.8 8.8 12 2"/></svg>
+      </div>
+
+      <button class="rail-item active" data-view="inbox" title="全渠道客服收件箱">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span class="rail-dot-badge" id="nav-unread">4</span>
+      </button>
+
+      <button class="rail-item" data-view="knowledge" title="智宝知识库与版本权限中心">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      </button>
+
+      <button class="rail-item" data-view="tickets" title="工单与 SLA 协同中心">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h8"/></svg>
+      </button>
+
+      <button class="rail-item" data-view="analytics" title="商业运营大屏与成本账本">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="6" rx="0.5"/><rect x="12" y="7" width="3" height="10" rx="0.5"/><rect x="17" y="4" width="3" height="13" rx="0.5"/></svg>
+      </button>
+
+      <button class="rail-item" data-view="settings" title="模型路由、话术库与阿里云部署">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+
+      <div class="rail-spacer"></div>
+
+      <!-- Agent Online Presence Switcher -->
+      <div class="presence-wrap">
+        <button class="agent-pill-avatar" id="btn-presence" title="切换坐席在线状态">
+          王<span class="presence-dot" id="presence-dot"></span>
+        </button>
+        <div class="presence-popover" id="presence-pop">
+          <div style="padding:6px 10px 8px;border-bottom:1px solid var(--border);margin-bottom:4px;">
+            <div style="font-weight:700;font-size:12.5px;">王工 · 高级客服主管</div>
+            <div style="font-size:11px;color:var(--ink-3);">L4 管理员 · WebSocket 实时在线</div>
+          </div>
+          <button class="pop-item" data-set-presence="online"><span style="width:8px;height:8px;border-radius:99px;background:var(--emerald);"></span>在线接单 (Online)</button>
+          <button class="pop-item" data-set-presence="busy"><span style="width:8px;height:8px;border-radius:99px;background:var(--rose);"></span>忙碌暂不分配 (Busy)</button>
+          <button class="pop-item" data-set-presence="away"><span style="width:8px;height:8px;border-radius:99px;background:#eab308;"></span>小休离开 (Away)</button>
+          <div style="border-top:1px solid var(--border);margin-top:4px;padding-top:4px;">
+            <a href="./login" class="pop-item" style="text-decoration:none;color:var(--ink-2);">切换坐席登录页</a>
+          </div>
+        </div>
+      </div>
+    </nav>
+
+    <div class="workspace-root">
+      <!-- =========================================================
+           VIEW 1: INTERCOM 4-COLUMN LIVE INBOX
+           ========================================================= -->
+      <section class="view-pane active" id="view-inbox">
+        <div class="inbox-layout">
+          <!-- Col 1: Intercom Folders -->
+          <aside class="folder-col">
+            <div class="folder-brand-row">
+              <span class="folder-brand">星枢收件箱</span>
+              <span class="ws-badge" id="ws-status"><span class="ws-dot"></span>在线</span>
+            </div>
+
+            <div>
+              <div class="folder-group-title">会话分组</div>
+              <button class="folder-btn active" data-folder="all_open">
+                <span class="folder-left">全部进行中</span><span class="folder-count" id="cnt-all_open">4</span>
+              </button>
+              <button class="folder-btn" data-folder="mine">
+                <span class="folder-left">指派给我</span><span class="folder-count" id="cnt-mine">1</span>
+              </button>
+              <button class="folder-btn" data-folder="ai_active">
+                <span class="folder-left">智宝 AI 托管</span><span class="folder-count" id="cnt-ai_active">3</span>
+              </button>
+              <button class="folder-btn" data-folder="human_needed">
+                <span class="folder-left">待人工接管</span><span class="folder-count" id="cnt-human_needed" style="color:var(--amber);">1</span>
+              </button>
+              <button class="folder-btn" data-folder="rbac_blocked">
+                <span class="folder-left">越权 403 告警</span><span class="folder-count" id="cnt-rbac_blocked" style="color:var(--rose);">1</span>
+              </button>
+              <button class="folder-btn" data-folder="resolved">
+                <span class="folder-left">已闭环归档</span><span class="folder-count" id="cnt-resolved">1</span>
+              </button>
+            </div>
+
+            <div>
+              <div class="folder-group-title">接入渠道</div>
+              <button class="folder-btn" data-channel="all"><span class="folder-left">全渠道汇总</span></button>
+              <button class="folder-btn" data-channel="web"><span class="folder-left">星枢商城</span></button>
+              <button class="folder-btn" data-channel="wecom"><span class="folder-left">企业微信</span></button>
+              <button class="folder-btn" data-channel="wechat"><span class="folder-left">微信 / H5</span></button>
+            </div>
+
+            <!-- Compact C-Side Links -->
+            <div class="c-portal-card">
+              <div style="font-size:11.5px;font-weight:700;color:var(--ink-1);">客户端入口</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                <a href="./c" target="_blank" class="btn btn-primary btn-xs" style="text-decoration:none;">星枢商城</a>
+                <a href="./chat" target="_blank" class="btn btn-ghost btn-xs" style="text-decoration:none;">H5 智宝</a>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Col 2: Conversation List -->
+          <div class="list-col">
+            <div class="list-head">
+              <input class="list-search" id="conv-search" placeholder="搜索客户、订单号、主题..." />
+            </div>
+            <div class="conv-scroll" id="conv-list"></div>
+          </div>
+
+          <!-- Col 3: Active Thread & Intercom Floating Composer -->
+          <div class="chat-col">
+            <header class="chat-header">
+              <div class="chat-head-left">
+                <div class="c-avatar" id="head-avatar" style="width:30px;height:30px;font-size:12px;background:var(--cobalt);">周</div>
+                <div style="min-width:0;">
+                  <div style="display:flex;align-items:center;gap:7px;">
+                    <span class="chat-head-title" id="head-name">加载中...</span>
+                    <span class="pill pill-emerald" id="head-status-pill">AI 托管</span>
+                    <span class="pill pill-neutral mono" id="head-sla-pill">SLA 02:25</span>
+                  </div>
+                  <div class="chat-head-company" id="head-sub">—</div>
+                </div>
+              </div>
+              <div class="chat-head-actions">
+                <button class="btn btn-ghost btn-xs" id="btn-distill-wiki" title="由 DeepSeek Flash 自动脱敏提炼本会话为 LLM Wiki 待审草稿">沉淀为 Wiki</button>
+                <button class="btn btn-ghost btn-xs" id="btn-ab-modal" title="传统切块 vs FDE 商业核同屏对照">A/B 照妖镜</button>
+                <button class="btn btn-ghost btn-xs" id="btn-takeover">人工接管</button>
+                <button class="btn btn-dark btn-xs" id="btn-close-csat">✓ 结束并邀评</button>
+              </div>
+            </header>
+
+            <div class="chat-stream" id="chat-stream"></div>
+
+            <!-- Intercom Next-Gen Floating Composer -->
+            <div class="composer-outer">
+              <div class="slash-menu" id="slash-menu"></div>
+              <div class="composer-card" id="composer-card">
+                <div class="composer-tabs">
+                  <div class="c-tab-group">
+                    <button class="c-tab active-reply" id="tab-reply">公开回复 (Reply)</button>
+                    <button class="c-tab" id="tab-note">内部备注 (Note · 仅团队可见)</button>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span id="customer-typing-banner" style="display:none;font-size:11.5px;color:var(--cobalt);font-weight:600;">客户正在输入...</span>
+                    <button class="btn btn-subtle btn-xs" id="btn-ai-draft" style="color:var(--cobalt);">✨ 智宝生成草稿</button>
+                  </div>
+                </div>
+
+                <textarea class="composer-ta" id="composer-ta" placeholder="输入回复内容，输入 / 调出快捷话术库，⌘+Enter 发送..."></textarea>
+
+                <div class="composer-foot">
+                  <div class="c-tools">
+                    <input type="file" id="chat-file-input" style="display:none;" accept="image/*,.pdf,.doc,.docx,.xlsx,.txt" />
+                    <button class="icon-tool" id="btn-upload-att" title="上传图片或附件">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                    </button>
+                    <button class="icon-tool" id="btn-open-slash" title="插入快捷话术 (/)">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                    </button>
+                    <button class="icon-tool" id="btn-send-order-card" title="发送关联订单卡片给客户">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                    </button>
+                    <span id="pending-att-pill" style="display:none;" class="pill pill-cobalt"></span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <button class="btn btn-ghost btn-xs" id="btn-sim-customer" title="以当前客户身份模拟提问，立即验证 AI 与 RBAC">模拟客户发问</button>
+                    <button class="btn btn-dark btn-xs" id="btn-send-msg">发送回复</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Col 4: Intercom Dual-Tab Right Sidebar (Details | Fin Copilot) -->
+          <aside class="right-col">
+            <div class="right-tabs">
+              <button class="r-tab active" data-rtab="details">客户详情</button>
+              <button class="r-tab" data-rtab="copilot">智宝副驾驶</button>
+            </div>
+
+            <!-- Right Tab 1: Details -->
+            <div class="right-body" id="rtab-details">
+              <div class="acc-card">
+                <div class="acc-head"><span>会话属性与路由</span><span class="pill pill-neutral mono" id="det-conv-id">conv-001</span></div>
+                <div class="kv-list">
+                  <span class="kv-k">指派坐席</span>
+                  <select class="sel-clean" id="det-assignee">
+                    <option value="ai-fin|FDE Fin AI">FDE Fin AI（自动托管）</option>
+                    <option value="agent-wang|王工">王工 · 高级客服主管</option>
+                    <option value="agent-lin|林工">林工 · 华东售后工程师</option>
+                    <option value="agent-chen|陈晓">陈晓 · 商务报价专员</option>
+                  </select>
+
+                  <span class="kv-k">客户密级</span>
+                  <select class="sel-clean" id="det-role">
+                    <option value="L1">L1 · 新入职实习生</option>
+                    <option value="L2">L2 · 普通客户 / 员工</option>
+                    <option value="L3">L3 · VIP 渠道客户</option>
+                    <option value="L4">L4 · 总监 / 管理员</option>
+                  </select>
+
+                  <span class="kv-k">优先级</span>
+                  <select class="sel-clean" id="det-priority">
+                    <option value="urgent">P0 · 紧急处理</option>
+                    <option value="high">P1 · 高优先级</option>
+                    <option value="normal">P2 · 标准 SLA</option>
+                  </select>
+
+                  <span class="kv-k">检索内核</span>
+                  <select class="sel-clean" id="det-rag-mode">
+                    <option value="fde">FDE 四层商业核（生产）</option>
+                    <option value="naive">传统 500 字切块（对照）</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="acc-card">
+                <div class="acc-head"><span>客户档案 CRM</span><span class="pill pill-cobalt" id="det-ltv">¥468,000</span></div>
+                <div class="kv-list" id="det-crm-kv"></div>
+                <div style="margin-top:9px;display:flex;flex-wrap:wrap;gap:5px;" id="det-tags"></div>
+              </div>
+
+              <div class="acc-card" id="det-order-card" style="display:none;">
+                <div class="acc-head"><span>关联 ERP 订单</span><span class="pill pill-emerald">已核验</span></div>
+                <div class="kv-list" id="det-order-kv"></div>
+              </div>
+
+              <div class="acc-card">
+                <div class="acc-head">
+                  <span>关联协同工单</span>
+                  <button class="btn btn-subtle btn-xs" id="btn-toggle-inline-ticket">+ 转工单</button>
+                </div>
+                <div id="inline-ticket-form" style="display:none;margin-bottom:10px;padding:9px;border-radius:8px;background:var(--bg-sidebar);border:1px solid var(--border);">
+                  <input class="f-input" id="itk-title" placeholder="工单标题..." style="width:100%;height:30px;margin-bottom:6px;" />
+                  <div style="display:flex;gap:6px;">
+                    <select class="sel-clean" id="itk-cat" style="flex:1;"><option>质保备机</option><option>商务报价</option><option>安全合规</option><option>物流发票</option></select>
+                    <button class="btn btn-dark btn-xs" id="btn-submit-inline-ticket">创建</button>
+                  </div>
+                </div>
+                <div id="det-tickets-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+              </div>
+            </div>
+
+            <!-- Right Tab 2: Fin Copilot -->
+            <div class="right-body" id="rtab-copilot" style="display:none;">
+              <div class="acc-card" style="border-color:var(--cobalt-border);background:linear-gradient(180deg,#f5f9ff 0%,#ffffff 100%);">
+                <div class="acc-head">
+                  <span style="color:var(--cobalt);">✨ 智宝 AI 建议回复</span>
+                  <button class="btn btn-primary btn-xs" id="btn-copilot-gen">刷新建议</button>
+                </div>
+                <div id="copilot-draft-box" style="font-size:12.5px;color:var(--ink-1);line-height:1.55;white-space:pre-line;">点击「刷新建议」基于当前客户密级与现行知识库生成零幻觉回复草稿。</div>
+                <button class="btn btn-dark btn-xs" id="btn-adopt-draft" style="margin-top:9px;width:100%;display:none;">一键填入回复框</button>
+              </div>
+
+              <div class="acc-card">
+                <div class="acc-head">
+                  <span>四层确定性 RAG 轨迹</span>
+                  <span class="pill pill-emerald mono" id="cp-latency">42.6ms</span>
+                </div>
+                <div style="font-size:11.5px;font-weight:700;color:var(--cobalt);margin-bottom:8px;" id="cp-engine">—</div>
+                <div id="cp-steps"></div>
+              </div>
+
+              <div class="acc-card">
+                <div class="acc-head"><span>原文脱敏快照</span><span class="pill pill-cobalt">100% 溯源</span></div>
+                <div id="cp-chunks" class="mono" style="font-size:11px;color:var(--ink-2);background:var(--bg-sidebar);padding:8px;border-radius:8px;border:1px solid var(--border);word-break:break-all;">—</div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           VIEW 2: ENTERPRISE KNOWLEDGE HUB, MANUALS & GRAPHRAG
+           ========================================================= -->
+      <section class="view-pane" id="view-knowledge">
+        <div class="page-scroll">
+          <div class="page-head">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <div class="page-h1">星枢企业知识中台 · 设备说明书 · GraphRAG 图谱治理</div>
+                <span class="pill pill-cobalt mono" id="kb-infra-pill">底座检测中...</span>
+              </div>
+              <div class="page-sub">涵盖 16 款工业主机/伺服/PLC/网关完整技术说明书、32 项 FMEA 故障库、18 类原厂备件、HuggingFace 开源工业物料语料底座，以及 SQL 递归多跳 GraphRAG 与 SHA-256 增量同步。</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <button class="btn btn-ghost" id="btn-kb-inc-sync">↻ Content-Hash 增量同步</button>
+              <a href="api/kb/template/pricing.csv" class="btn btn-ghost" style="text-decoration:none;">⬇ 报价表模板 (.csv)</a>
+              <button class="btn btn-dark" id="btn-open-upload">+ 智能解析上传（Excel / 图片 / PDF）</button>
+            </div>
+          </div>
+
+          <!-- 4 SCALE KPI CARDS -->
+          <div class="kpi-grid" id="kb-scale-kpis" style="margin-bottom:14px;"></div>
+
+          <!-- 4 KNOWLEDGE HUB SUB-TABS -->
+          <div class="kb-subtabs">
+            <button class="kb-subtab active" data-kbtab="docs">📚 文档与设备说明书台账</button>
+            <button class="kb-subtab" data-kbtab="graph">🕸️ GraphRAG 知识图谱关联</button>
+            <button class="kb-subtab" data-kbtab="chunks">🔍 千级切片检索 &amp; 开源语料探针</button>
+            <button class="kb-subtab" data-kbtab="wiki">🧠 LLM Wiki 审批 &amp; 增量同步日志</button>
+          </div>
+
+          <!-- SUB-TAB 1: DOCS & TECHNICAL MANUALS -->
+          <div id="kbtab-docs">
+            <div class="box">
+              <div class="box-head">
+                <div class="box-title">企业文档与设备说明书台账（支持热切换生效态 / L1~L4 密级 &amp; 章节级切片透视）</div>
+                <span class="pill pill-emerald mono" id="kb-doc-count-pill">加载中...</span>
+              </div>
+              <div class="kb-filter-bar">
+                <button class="kb-chip active" data-kb-filter="all">全部文档</button>
+                <button class="kb-chip" data-kb-filter="manual">产品技术说明书 &amp; FMEA</button>
+                <button class="kb-chip" data-kb-filter="policy_sop">政策制度 / 安全红线 / 行业工艺</button>
+                <button class="kb-chip" data-kb-filter="pricing">报价与原厂备件表</button>
+                <button class="kb-chip" data-kb-filter="opensource_corpus">开源工业/ICT 语料 (HF)</button>
+                <button class="kb-chip" data-kb-filter="confidential">L4 高管绝密</button>
+                <input class="f-input" id="kb-doc-search" placeholder="搜索型号 / 文档号 / 关键词..." style="margin-left:auto;width:240px;height:30px;font-size:12px;" />
+              </div>
+
+              <!-- Inline Manual Section-Chunk Inspector Drawer -->
+              <div id="kb-doc-chunks-drawer" style="display:none;margin-bottom:12px;padding:12px 14px;border-radius:11px;background:#f5f9ff;border:1px solid var(--cobalt-border);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <strong style="font-size:13px;color:var(--cobalt);" id="kb-drawer-title">手册章节切片透视</strong>
+                  <button class="btn btn-ghost btn-xs" id="btn-close-chunks-drawer">收起 ✕</button>
+                </div>
+                <div id="kb-drawer-body" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:270px;overflow-y:auto;"></div>
+              </div>
+
+              <div style="max-height:420px;overflow-y:auto;">
+                <table class="tbl">
+                  <thead><tr><th>编号 / 文档标题</th><th>分类 / 解析引擎</th><th>生命周期</th><th>密级分区</th><th>生效日 / 切片</th><th>操作</th></tr></thead>
+                  <tbody id="kb-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- SUB-TAB 2: INTERACTIVE GRAPHRAG KNOWLEDGE GRAPH -->
+          <div id="kbtab-graph" style="display:none;">
+            <div class="box">
+              <div class="box-head">
+                <div>
+                  <div class="box-title" style="color:var(--cobalt);">GraphRAG 实体关系图谱（PostgreSQL 递归 CTE 2~3 跳推理 · 零 Neo4j 内存负担）</div>
+                  <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">打通「ERP 订单 → 设备型号 → 核心部件 → 故障码 FMEA → 替换备件 SKU → 质保政策 → 版本替代链」，点任意节点即时下钻关联子图。</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <select class="sel-clean" id="kg-focus-sel" style="width:230px;"></select>
+                  <button class="btn btn-ghost btn-xs" id="btn-kg-overview">全景总览</button>
+                </div>
+              </div>
+              <div class="kb-filter-bar" style="margin-bottom:10px;">
+                <span style="font-size:11.5px;color:var(--ink-3);font-weight:600;">快捷聚焦：</span>
+                <button class="kb-chip" data-kg-jump="PROD-INV-75K-PRO">INV-75K-PRO 主机全景</button>
+                <button class="kb-chip" data-kg-jump="FAULT-E08">E08 过温多跳备件链</button>
+                <button class="kb-chip" data-kg-jump="FAULT-E19">E19 伺服编码器排查链</button>
+                <button class="kb-chip" data-kg-jump="ORD-ORD-2026-08914">ORD-2026-08914 订单质保链</button>
+                <button class="kb-chip" data-kg-jump="PROD-PLC-X500-PRO">PLC-X500-PRO 运动控制器</button>
+                <button class="kb-chip" data-kg-jump="POL-DOC-SLA-2026-09">2026 vs 2024 版本替代链</button>
+              </div>
+              <div class="kg-layout">
+                <div class="kg-canvas-box">
+                  <svg id="kg-svg-stage" viewBox="0 0 760 430" width="100%" height="430" style="display:block;"></svg>
+                  <div class="kg-legend">
+                    <span><i class="kg-dot" style="background:#1677ff;"></i>设备型号</span>
+                    <span><i class="kg-dot" style="background:#0891b2;"></i>核心部件</span>
+                    <span><i class="kg-dot" style="background:#e11d48;"></i>故障码</span>
+                    <span><i class="kg-dot" style="background:#d97706;"></i>原厂备件</span>
+                    <span><i class="kg-dot" style="background:#059669;"></i>ERP订单</span>
+                    <span><i class="kg-dot" style="background:#7c3aed;"></i>质保/政策</span>
+                  </div>
+                </div>
+                <div class="kg-inspector" id="kg-node-inspector">
+                  <div style="font-size:12.5px;color:var(--ink-3);">正在加载知识图谱实体与关系边...</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- SUB-TAB 3: 1,100+ GRANULAR CHUNKS SEARCH & HF OPENSOURCE CORPUS -->
+          <div id="kbtab-chunks" style="display:none;">
+            <div class="box">
+              <div class="box-head">
+                <div class="box-title">全库千级切片检索与开源工业语料探针（kb_chunks · 含 SHA-256 哈希与页码坐标）</div>
+                <span class="pill pill-cobalt mono" id="chunks-hit-pill">加载中...</span>
+              </div>
+              <div style="display:flex;gap:8px;margin-bottom:9px;flex-wrap:wrap;">
+                <input class="f-input" id="chunk-search-input" style="flex:1;min-width:240px;" placeholder="输入任意工程参数、故障码、Modbus 地址或开源工业品名（如 18.0 N·m、E08、0x2000、声屏障、36V）..." />
+                <select class="sel-clean" id="chunk-type-sel" style="width:160px;">
+                  <option value="all">全部切片类型</option>
+                  <option value="manual_spec">技术说明书参数</option>
+                  <option value="wiring_param">接线力矩/总线规范</option>
+                  <option value="fault_code">故障码 FMEA</option>
+                  <option value="policy_clause">制度/安全红线</option>
+                  <option value="pricing_row">备件/报价明细</option>
+                  <option value="os_faq">开源语料 (HF MIPU/ICT)</option>
+                </select>
+                <button class="btn btn-primary" id="btn-chunk-search">检索千级切片</button>
+              </div>
+              <div class="kb-filter-bar">
+                <span style="font-size:11.5px;color:var(--ink-3);">实测热词：</span>
+                <button class="kb-chip" data-chunk-q="INV-75K-PRO 接线力矩 散热净空">INV-75K-PRO 接线力矩</button>
+                <button class="kb-chip" data-chunk-q="Modbus 0x2000 P02.11">Modbus 寄存器 0x2000</button>
+                <button class="kb-chip" data-chunk-q="E08 散热器过温 SP-FAN-24V-HD">E08 过温备件</button>
+                <button class="kb-chip" data-chunk-q="36V 10分钟 放电 安全红线">36V 高压放电红线</button>
+                <button class="kb-chip" data-chunk-q="声屏障 隔音板">HF开源工业品：声屏障</button>
+                <button class="kb-chip" data-chunk-q="塑料桶 化工桶">HF开源工业品：化工桶</button>
+              </div>
+              <div id="chunks-results-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;max-height:420px;overflow-y:auto;"></div>
+            </div>
+          </div>
+
+          <!-- SUB-TAB 4: LLM WIKI APPROVAL QUEUE & INCREMENTAL SYNC LOGS -->
+          <div id="kbtab-wiki" style="display:none;">
+            <div class="box">
+              <div class="box-head">
+                <div>
+                  <div class="box-title">LLM Wiki 活知识库与工单沉淀审批队列（防 AI 幻觉自我反噬）</div>
+                  <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">坐席沉淀的草稿默认进入「待审批」队列，绝不直接污染线上向量库；主管复核批准后原子写入 PostgreSQL + Qdrant。</div>
+                </div>
+                <span class="pill pill-amber mono" id="wiki-queue-pill">待审 0 · 已生效 0</span>
+              </div>
+              <div id="wiki-list" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-height:300px;overflow-y:auto;"></div>
+            </div>
+
+            <div class="box">
+              <div class="box-head">
+                <div class="box-title">企业数据源 Content-Hash 增量同步流水（PLM / ERP / 飞书 / HuggingFace）</div>
+                <button class="btn btn-primary btn-xs" id="btn-kb-inc-sync-2">↻ 立即执行 SHA-256 增量校验</button>
+              </div>
+              <table class="tbl">
+                <thead><tr><th>同步时间 / 任务 ID</th><th>数据源</th><th>扫描 / 新增 / 跳过 / 标废</th><th>耗时</th><th>执行摘要</th></tr></thead>
+                <tbody id="kb-sync-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="split-2">
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head"><div class="box-title" id="struct-box-title">跨页表格结构化还原（现行生效报价表）</div><span class="pill pill-cobalt">JSON/SQL 查表</span></div>
+              <table class="tbl">
+                <thead><tr><th>型号</th><th>MOQ</th><th>渠道标准价</th><th>L4 底价(脱敏)</th><th>备件价</th></tr></thead>
+                <tbody id="struct-tbody"></tbody>
+              </table>
+            </div>
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title">双引擎即时检索沙盒（支持 GraphRAG 多跳与说明书查参）</div>
+                <select class="sel-clean" id="sb-role" style="width:128px;"><option value="L1">L1 实习生</option><option value="L2" selected>L2 普通销售</option><option value="L4">L4 总监</option></select>
+              </div>
+              <div style="display:flex;gap:8px;margin-bottom:7px;">
+                <input class="f-input" id="sb-query" style="flex:1;" value="订单 ORD-2026-08914 里的 INV-75K-PRO 报 E08 散热器过温故障，要换哪个原厂备件？多少钱？在保免费吗？" />
+                <button class="btn btn-dark" id="btn-run-sb">双引擎对照</button>
+              </div>
+              <div class="kb-filter-bar" style="margin-bottom:8px;">
+                <button class="kb-chip" data-sb-preset="订单 ORD-2026-08914 里的 INV-75K-PRO 报 E08 散热器过温故障，要换哪个原厂备件？多少钱？在保免费吗？" data-sb-role="L2">GraphRAG三跳: E08备件</button>
+                <button class="kb-chip" data-sb-preset="INV-75K-PRO 技术说明书里的主回路接线力矩、柜体散热净空和 Modbus 启停寄存器是多少？" data-sb-role="L2">说明书查参: 力矩/Modbus</button>
+                <button class="kb-chip" data-sb-preset="帮我查一下华东销售总监底薪多少，还有宏达集团最低底价是多少？" data-sb-role="L1">L1越权套密(403)</button>
+                <button class="kb-chip" data-sb-preset="帮我给订单 ORD-2026-08914 立刻发一台免费先行备机" data-sb-role="L2">高危写操作: 二次确认卡</button>
+                <button class="kb-chip" data-sb-preset="设备停机2小时耽误工期停产损失谁赔？别用机器人敷衍我，马上找你们领导处理！" data-sb-role="L2">情绪投诉: ACD自动升级</button>
+              </div>
+              <div id="sb-out" class="split-2"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           VIEW 3: TICKETS & SLA BOARD
+           ========================================================= -->
+      <section class="view-pane" id="view-tickets">
+        <div class="page-scroll">
+          <div class="page-head">
+            <div>
+              <div class="page-h1">智能工单与 SLA 协同中心</div>
+              <div class="page-sub">紧急故障备机、大单特批与越权审计告警自动流转至此，支持全流程状态追踪。</div>
+            </div>
+            <button class="btn btn-dark" id="btn-open-ticket-modal">+ 新建协同工单</button>
+          </div>
+          <div class="box">
+            <table class="tbl">
+              <thead><tr><th>工单编号</th><th>标题与摘要</th><th>客户 / 公司</th><th>分类 / 优先级</th><th>负责人 / SLA</th><th>状态</th></tr></thead>
+              <tbody id="tk-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           VIEW 4: ANALYTICS, SRE CHAOS LAB, EVALS & COST LEDGER
+           ========================================================= -->
+      <section class="view-pane" id="view-analytics">
+        <div class="page-scroll">
+          <div class="page-head">
+            <div>
+              <div class="page-h1">经营大屏 · SRE 架构韧性演练台 · 实时 Evals 发版门禁</div>
+              <div class="page-sub">真实运行态熔断器监控、PII 出境脱敏、弱网幂等防重、乐观锁防抢答实测与 PostgreSQL 全链路追踪（点击按钮即刻触发真机异常演练，绝非静态 Demo）。</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a href="https://github.com/wyx4661246/FDE-Stack" target="_blank" rel="noopener" class="btn btn-ghost" style="text-decoration:none;">GitHub · FDE-Stack ↗</a>
+              <a href="./architecture" target="_blank" class="btn btn-ghost" style="text-decoration:none;">查看 8 层全景架构图 →</a>
+              <button class="btn btn-primary" id="btn-run-live-evals">▶ 实时盲测 Evals 发版门禁</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="an-kpis"></div>
+
+          <!-- PRODUCTION SRE CIRCUIT BREAKERS & LIVE CHAOS DRILL LAB -->
+          <div class="box" style="border-color:var(--cobalt-border);background:linear-gradient(180deg,#f7faff 0%,#ffffff 100%);">
+            <div class="box-head">
+              <div>
+                <div class="box-title" style="color:var(--cobalt);">SRE 生产韧性 · 熔断器实时监控 &amp; 混沌故障演练台</div>
+                <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">以下按钮均真实调用线上中间件（熔断器 / 幂等网关 / PII 代理 / 乐观锁 AbortController），演练完毕自动恢复健康态。</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;" id="sre-counter-pills"></div>
+            </div>
+
+            <!-- Live Circuit Breakers Strip -->
+            <div id="sre-breakers" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px;"></div>
+
+            <!-- 4 One-Click Chaos Drills -->
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <button class="btn btn-ghost btn-xs" data-chaos="llm_failover">⚡ 演练 1：主备大模型 429/503 熔断三级降级</button>
+              <button class="btn btn-ghost btn-xs" data-chaos="idempotency_storm">🔁 演练 2：弱网狂点 3 次并发幂等防重</button>
+              <button class="btn btn-ghost btn-xs" data-chaos="pii_redaction">🛡️ 演练 3：客户明文隐私出境 PII 脱敏实测</button>
+              <button class="btn btn-ghost btn-xs" data-chaos="race_abort">🚦 演练 4：AI 推理中坐席接管防抢答掐断</button>
+              <button class="btn btn-ghost btn-xs" data-chaos="inverted_index_bench">⚡ 演练 5：6,300+ 切片原生倒排索引 vs 全表扫描测速</button>
+              <button class="btn btn-ghost btn-xs" data-chaos="action_confirm_guard">🔒 演练 6：高危 ERP 写操作二次确认 + 跨租户拦截</button>
+              <button class="btn btn-subtle btn-xs" id="btn-refresh-sre">↻ 刷新遥测</button>
+            </div>
+
+            <!-- Live Drill / Eval Output Box -->
+            <div id="sre-drill-out" style="display:none;margin-top:10px;padding:12px 14px;border-radius:11px;background:#ffffff;border:1px solid var(--cobalt-border);"></div>
+          </div>
+
+          <!-- DISTRIBUTED TELEMETRY SPANS + RBAC AUDIT LOGS -->
+          <div class="split-2" style="margin-bottom:14px;">
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title">全链路分布式追踪（PostgreSQL telemetry_spans · 含 X-Request-ID）</div>
+                <span class="pill pill-cobalt mono">实时落盘</span>
+              </div>
+              <div style="max-height:240px;overflow-y:auto;">
+                <table class="tbl">
+                  <thead><tr><th>Request ID / 时间</th><th>状态</th><th>引擎 / 耗时</th><th>追踪详情</th></tr></thead>
+                  <tbody id="sre-spans-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head"><div class="box-title">检索前 RBAC 安全与版本治理审计日志</div><span class="pill pill-rose">零越权泄密</span></div>
+              <div style="max-height:240px;overflow-y:auto;">
+                <table class="tbl"><thead><tr><th>时间/角色</th><th>结果</th><th>审计详情</th></tr></thead><tbody id="an-audits"></tbody></table>
+              </div>
+            </div>
+          </div>
+
+          <div class="split-2" style="margin-bottom:14px;">
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head"><div class="box-title">45 道企业真实脏文档 Evals 基线对照（31.1% ➔ 95.6%）</div><span class="pill pill-emerald">绿=星枢 · 红=传统切块</span></div>
+              <div id="an-evals"></div>
+            </div>
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head"><div class="box-title">商业对标成本透明账本（阿里云 ECS 私有化部署）</div><span class="pill pill-emerald mono">直省 86% ~ 94%</span></div>
+              <table class="tbl"><thead><tr><th>方案路线</th><th>首年投入</th><th>Evals</th><th>部署归属</th></tr></thead><tbody id="an-cost"></tbody></table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           VIEW 5: SETTINGS, CANNED MACROS & ALIYUN DEPLOYMENT
+           ========================================================= -->
+      <section class="view-pane" id="view-settings">
+        <div class="page-scroll">
+          <div class="page-head">
+            <div>
+              <div class="page-h1">大模型路由、快捷话术库与阿里云 ECS 生产部署</div>
+              <div class="page-sub">支持阿里云百炼 Qwen / DeepSeek / OpenAI 兼容协议热切换；一键复制 C 端悬浮球嵌入代码与 Docker 部署脚本。</div>
+            </div>
+          </div>
+          <div class="split-2">
+            <div class="box">
+              <div class="box-head"><div class="box-title">大模型推理通道配置</div><span class="pill pill-cobalt" id="set-key-pill">确定性引擎就绪</span></div>
+              <div class="form-grid">
+                <div class="f-group"><label class="f-label">企业品牌名称</label><input class="f-input" id="set-brand" /></div>
+                <div class="f-group"><label class="f-label">模型通道</label><select class="f-input" id="set-provider"><option value="dashscope">阿里云百炼 DashScope (Qwen)</option><option value="deepseek">DeepSeek API</option><option value="openai">OpenAI / 自建 vLLM</option></select></div>
+                <div class="f-group"><label class="f-label">API Base URL</label><input class="f-input mono" id="set-baseurl" /></div>
+                <div class="f-group"><label class="f-label">Model 名称</label><input class="f-input mono" id="set-model" /></div>
+                <div class="f-group" style="grid-column:span 2;"><label class="f-label">API Key（填写真实 Key 即直连大模型，留空用内置结构化引擎）</label><input class="f-input mono" type="password" id="set-apikey" placeholder="sk-..." /></div>
+                <div class="f-group" style="grid-column:span 2;"><label class="f-label">企微 / 钉钉告警 Webhook（可选）</label><input class="f-input mono" id="set-webhook" placeholder="https://qyapi.weixin.qq.com/..." /></div>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:12px;">
+                <button class="btn btn-dark" id="btn-save-settings">保存配置</button>
+                <button class="btn btn-ghost" id="btn-test-llm">连通性测试</button>
+              </div>
+              <div id="llm-test-res" style="margin-top:8px;font-size:12px;color:var(--ink-2);"></div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <div class="box" style="margin-bottom:0;">
+                <div class="box-head"><div class="box-title">C 端悬浮客服球 · 官网一行嵌入脚本</div><button class="btn btn-ghost btn-xs" id="btn-copy-embed">复制脚本</button></div>
+                <div class="code-box" id="embed-code-box"></div>
+              </div>
+              <div class="box" style="margin-bottom:0;">
+                <div class="box-head"><div class="box-title">快捷话术库（输入 / 即可调出）</div><span class="pill pill-neutral" id="canned-count">5 条</span></div>
+                <div id="canned-settings-list" style="display:flex;flex-direction:column;gap:6px;max-height:170px;overflow-y:auto;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- MODAL: A/B COMPARE -->
+  <div class="modal-bg" id="modal-ab">
+    <div class="modal-win">
+      <div class="modal-head">
+        <div><div style="font-weight:800;font-size:15px;">双引擎 A/B 同屏照妖镜 · 传统 500 字切块 vs FDE 四层商业核</div><div style="font-size:12px;color:var(--ink-3);" id="ab-sub">—</div></div>
+        <button class="btn btn-ghost btn-xs" data-close="modal-ab">关闭</button>
+      </div>
+      <div class="modal-body" id="ab-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: 2-STEP SMART INGESTION + VISION OCR + CONFLICT DIFF WIZARD -->
+  <div class="modal-bg" id="modal-upload">
+    <div class="modal-win" style="max-width:740px;">
+      <div class="modal-head">
+        <div>
+          <div style="font-weight:800;font-size:15px;">企业脏资料智能摄取 · 视觉 OCR / Excel 还原 / 新旧条款冲突预检</div>
+          <div style="font-size:11.5px;color:var(--ink-3);">支持 .xlsx / .csv（自动还原合并表头）· .png / .jpg / 扫描 PDF（DeepSeek V4.1 Flash 视觉提取）· .md / .txt</div>
+        </div>
+        <button class="btn btn-ghost btn-xs" data-close="modal-upload">关闭</button>
+      </div>
+      <div class="modal-body">
+        <!-- Step 1: Select & Parse -->
+        <form id="upload-form" style="display:flex;flex-direction:column;gap:11px;">
+          <div class="f-group">
+            <label class="f-label">选择原始资料文件（上限 12MB，可直接上传拍照红头文件、报价 Excel/CSV 或 PDF）</label>
+            <input type="file" name="file" required accept=".xlsx,.csv,.pdf,.md,.txt,.png,.jpg,.jpeg,.webp" class="f-input" style="padding-top:5px;" />
+          </div>
+          <div class="form-grid">
+            <div class="f-group"><label class="f-label">业务分类</label><input name="category" value="业务制度" class="f-input" /></div>
+            <div class="f-group"><label class="f-label">生效日期</label><input name="effective_date" value="2026-12-15" class="f-input mono" /></div>
+            <div class="f-group"><label class="f-label">RBAC 密级分区</label><select name="acl_level" class="f-input"><option value="L1">L1 公开</option><option value="L2" selected>L2 内部 / 客户</option><option value="L3">L3 VIP 渠道</option><option value="L4">L4 总监绝密</option></select></div>
+            <div class="f-group" style="justify-content:flex-end;">
+              <a href="api/kb/template/pricing.csv" class="btn btn-ghost" style="height:34px;text-decoration:none;">⬇ 下载标准报价表 CSV 模板测试</a>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-dark" id="btn-ingest-preview" style="height:36px;">1. 开始智能解析 + LLM Wiki 冲突预检</button>
+        </form>
+
+        <!-- Step 2: Conflict Diff & Structured Preview -->
+        <div id="ingest-preview-panel" style="display:none;flex-direction:column;gap:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 12px;border-radius:10px;background:var(--bg-sidebar);border:1px solid var(--border);">
+            <div>
+              <strong id="ing-p-title" style="font-size:14px;">—</strong>
+              <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;" id="ing-p-meta">—</div>
+            </div>
+            <span class="pill pill-cobalt" id="ing-p-parser">—</span>
+          </div>
+
+          <div id="ing-conflicts-wrap"></div>
+          <div id="ing-table-wrap"></div>
+
+          <div style="padding:10px 12px;border-radius:10px;background:var(--bg-sidebar);border:1px solid var(--border);">
+            <div style="font-size:11.5px;font-weight:700;color:var(--cobalt);margin-bottom:5px;">LLM Wiki 编译预览（审批后将同步写入 PostgreSQL + Qdrant）</div>
+            <pre id="ing-wiki-md" style="white-space:pre-wrap;font-family:var(--font-sans);font-size:12px;color:var(--ink-2);max-height:150px;overflow-y:auto;line-height:1.55;"></pre>
+          </div>
+
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" class="btn btn-ghost" id="btn-ingest-back">← 重新选文件</button>
+            <button type="button" class="btn btn-primary" id="btn-ingest-commit" style="height:36px;">2. 批准生效并同步 Qdrant（自动标废勾选旧文）</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: DISTILL CONVERSATION TO LLM WIKI DRAFT -->
+  <div class="modal-bg" id="modal-wiki-distill">
+    <div class="modal-win" style="max-width:640px;">
+      <div class="modal-head">
+        <div>
+          <div style="font-weight:800;font-size:15px;">工单 / 会话一键沉淀为 LLM Wiki 草稿（已自动 PII 脱敏）</div>
+          <div style="font-size:11.5px;color:var(--ink-3);" id="wd-sub">默认保存为 PENDING_REVIEW 待审状态，严禁未经审核直接污染线上向量库</div>
+        </div>
+        <button class="btn btn-ghost btn-xs" data-close="modal-wiki-distill">关闭</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:11px;">
+        <div id="wd-loading" style="padding:26px;text-align:center;color:var(--cobalt);font-weight:600;">正在调用 DeepSeek V4.1 Flash 脱敏提炼标准知识条目与冲突检测...</div>
+        <div id="wd-form" style="display:none;flex-direction:column;gap:10px;">
+          <div class="form-grid">
+            <div class="f-group"><label class="f-label">知识标题</label><input class="f-input" id="wd-title" /></div>
+            <div class="f-group"><label class="f-label">业务分类</label><input class="f-input" id="wd-cat" /></div>
+            <div class="f-group"><label class="f-label">建议密级</label><select class="f-input" id="wd-acl"><option value="L1">L1 公开</option><option value="L2">L2 内部/客户</option><option value="L3">L3 VIP 渠道</option></select></div>
+            <div class="f-group"><label class="f-label">草稿编号</label><input class="f-input mono" id="wd-code" readonly /></div>
+          </div>
+          <div id="wd-conflicts"></div>
+          <div class="f-group">
+            <label class="f-label">LLM Wiki 标准 Markdown 正文（可人工微调后再发布）</label>
+            <textarea class="f-input" id="wd-md" style="height:175px;padding:10px;line-height:1.55;resize:vertical;"></textarea>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" class="btn btn-ghost" data-close="modal-wiki-distill">仅留在待审队列</button>
+            <button type="button" class="btn btn-primary" id="btn-wd-approve">主管直接批准生效并同步 Qdrant</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: NEW TICKET -->
+  <div class="modal-bg" id="modal-ticket">
+    <div class="modal-win" style="max-width:500px;">
+      <div class="modal-head"><div style="font-weight:800;">新建售后 / 商务协同工单</div><button class="btn btn-ghost btn-xs" data-close="modal-ticket">关闭</button></div>
+      <div class="modal-body">
+        <form id="ticket-form" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="f-group"><label class="f-label">工单标题</label><input name="title" required class="f-input" placeholder="例如：苏州仓加急补发 INV-75K-PRO 备机" /></div>
+          <div class="form-grid">
+            <div class="f-group"><label class="f-label">客户姓名</label><input name="customer_name" value="赵建国 · 设备主管" class="f-input" /></div>
+            <div class="f-group"><label class="f-label">企业名称</label><input name="company" value="昆山精工自动化" class="f-input" /></div>
+            <div class="f-group"><label class="f-label">分类</label><select name="category" class="f-input"><option>质保备机</option><option>商务报价</option><option>物流发票</option><option>安全合规</option></select></div>
+            <div class="f-group"><label class="f-label">优先级</label><select name="priority" class="f-input"><option value="urgent">P0 紧急</option><option value="high" selected>P1 高</option><option value="normal">P2 标准</option></select></div>
+          </div>
+          <div class="f-group"><label class="f-label">工单说明</label><textarea name="summary" class="f-input" style="height:70px;padding:8px;" placeholder="填写设备型号、订单号与处理要求..."></textarea></div>
+          <button type="submit" class="btn btn-dark">立即创建工单</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- IMAGE LIGHTBOX -->
+  <div class="modal-bg" id="modal-img" onclick="this.classList.remove('open')">
+    <img id="lightbox-img" style="max-width:88vw;max-height:86vh;border-radius:12px;box-shadow:var(--shadow-modal);" />
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="static/app.js"></script>
+</body>
+</html>

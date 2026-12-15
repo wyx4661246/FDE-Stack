@@ -1,0 +1,18 @@
+services:
+  fde-stack:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fde-stack
+    restart: always
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/data
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"

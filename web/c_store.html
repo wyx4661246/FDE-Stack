@@ -1,0 +1,1187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>星枢智控 AETHER · 官方旗舰商城</title>
+  <script src="static/base_prefix.js"></script>
+  <style>
+    :root {
+      --bg-top: #e7f0ff;
+      --bg-mid: #f2f7fe;
+      --bg-end: #f8faff;
+      --surface: #ffffff;
+      --stage: #f2f7ff;
+      --blue: #1677ff;
+      --blue-deep: #1d4ed8;
+      --blue-soft: #eef5ff;
+      --abao-head: #244682;
+      --ink: #0b1528;
+      --ink-2: #475569;
+      --muted: #8896ab;
+      --hairline: rgba(15, 23, 42, 0.06);
+      --shadow-soft: 0 20px 50px -18px rgba(15, 35, 78, 0.09), 0 1px 2px rgba(15, 23, 42, 0.03);
+      --shadow-lift: 0 30px 64px -18px rgba(22, 119, 255, 0.17), 0 2px 10px rgba(15, 23, 42, 0.04);
+      --font: "PingFang SC", -apple-system, BlinkMacSystemFont, "SF Pro Display", "HarmonyOS Sans SC", sans-serif;
+      --mono: "SF Mono", "JetBrains Mono", Menlo, monospace;
+      --slide-dur: 5500ms;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font);
+      background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 30%, var(--bg-end) 100%);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+    }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    button { cursor: pointer; border: none; background: transparent; font-family: inherit; transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+    a { text-decoration: none; color: inherit; transition: color 0.18s ease; }
+
+    /* =========================================================
+       AMBIENT FLOATING AURORA BACKDROP VFX
+       ========================================================= */
+    .aurora-bg {
+      position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
+    }
+    .aurora-orb {
+      position: absolute; border-radius: 999px; filter: blur(90px); opacity: 0.55;
+      will-change: transform;
+    }
+    .aurora-1 {
+      width: 680px; height: 420px; top: -140px; left: 10%;
+      background: radial-gradient(circle, rgba(147, 197, 253, 0.55), rgba(219, 234, 254, 0));
+      animation: auroraDriftA 16s ease-in-out infinite alternate;
+    }
+    .aurora-2 {
+      width: 620px; height: 460px; top: -80px; right: 6%;
+      background: radial-gradient(circle, rgba(96, 165, 250, 0.38), rgba(224, 242, 254, 0));
+      animation: auroraDriftB 20s ease-in-out infinite alternate;
+    }
+    @keyframes auroraDriftA {
+      0% { transform: translate3d(0, 0, 0) scale(1); }
+      100% { transform: translate3d(60px, 34px, 0) scale(1.1); }
+    }
+    @keyframes auroraDriftB {
+      0% { transform: translate3d(0, 0, 0) scale(1.06); }
+      100% { transform: translate3d(-55px, 28px, 0) scale(0.96); }
+    }
+
+    /* =========================================================
+       PURE BRAND FROSTED HEADER (ZERO USELESS BUTTONS)
+       ========================================================= */
+    .glass-nav {
+      position: sticky; top: 0; z-index: 50;
+      height: 66px;
+      background: rgba(238, 245, 255, 0.68);
+      backdrop-filter: blur(26px) saturate(165%);
+      -webkit-backdrop-filter: blur(26px) saturate(165%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.78);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .glass-nav-in {
+      width: 100%; max-width: 1180px; padding: 0 32px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 11px;
+    }
+    .brand-icon {
+      width: 30px; height: 30px; border-radius: 9px;
+      background: linear-gradient(135deg, #1677ff 0%, #60a5fa 100%);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 6px 16px rgba(22, 119, 255, 0.28);
+    }
+    .brand-name { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+    .brand-en { font-size: 11px; font-weight: 600; letter-spacing: 0.2em; color: var(--muted); margin-left: 4px; }
+
+    .nav-anchors { display: flex; align-items: center; gap: 32px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+    .nav-anchors a { position: relative; padding: 4px 0; }
+    .nav-anchors a::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 1.5px;
+      background: var(--blue); transform: scaleX(0); transform-origin: center;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nav-anchors a:hover { color: var(--ink); }
+    .nav-anchors a:hover::after { transform: scaleX(1); }
+
+    /* =========================================================
+       MAIN CONTAINER & CINEMATIC 3-SLIDE HERO CAROUSEL
+       ========================================================= */
+    .store-wrap { max-width: 1180px; margin: 0 auto; padding: 26px 32px 108px; }
+
+    .hero-carousel {
+      position: relative; width: 100%; height: 520px;
+      border-radius: 32px; overflow: hidden;
+      background: #e9f2ff;
+      border: 1.5px solid rgba(255, 255, 255, 0.94);
+      box-shadow: 0 28px 70px -22px rgba(22, 119, 255, 0.16), 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .hero-slide {
+      position: absolute; inset: 0;
+      opacity: 0; visibility: hidden; pointer-events: none;
+      transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.85s;
+    }
+    .hero-slide.active {
+      opacity: 1; visibility: visible; pointer-events: auto; z-index: 2;
+    }
+
+    .hero-bg-wrap {
+      position: absolute; inset: -16px;
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+    .hero-bg {
+      width: 100%; height: 100%;
+      object-fit: cover; object-position: right center;
+      transform: scale(1.07);
+      transition: transform 6.2s cubic-bezier(0.16, 1, 0.3, 1);
+      will-change: transform;
+    }
+    .hero-slide.active .hero-bg { transform: scale(1.0); }
+
+    .hero-grad {
+      position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(90deg, rgba(237, 244, 255, 0.94) 0%, rgba(242, 247, 255, 0.68) 42%, rgba(242, 247, 255, 0) 64%);
+    }
+
+    /* Subtle animated light sweep beam across hero edge */
+    .hero-sheen {
+      position: absolute; inset: 0; pointer-events: none; z-index: 3;
+      background: linear-gradient(115deg, rgba(255,255,255,0) 35%, rgba(255,255,255,0.28) 50%, rgba(255,255,255,0) 65%);
+      transform: translateX(-110%);
+    }
+    .hero-slide.active .hero-sheen {
+      animation: heroSweep 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes heroSweep {
+      0% { transform: translateX(-110%); opacity: 0.9; }
+      100% { transform: translateX(115%); opacity: 0; }
+    }
+
+    .hero-inner {
+      position: relative; z-index: 4; height: 100%;
+      padding: 0 68px 36px; display: flex; align-items: center;
+    }
+    .hero-copy { max-width: 440px; }
+
+    /* Staggered spring entrance for slide typography */
+    .hero-anim {
+      opacity: 0; transform: translateY(20px);
+      transition: opacity 0.72s cubic-bezier(0.22, 1, 0.36, 1), transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .hero-slide.active .hero-anim { opacity: 1; transform: translateY(0); }
+    .hero-slide.active .d1 { transition-delay: 0.06s; }
+    .hero-slide.active .d2 { transition-delay: 0.14s; }
+    .hero-slide.active .d3 { transition-delay: 0.22s; }
+    .hero-slide.active .d4 { transition-delay: 0.30s; }
+    .hero-slide.active .d5 { transition-delay: 0.38s; }
+
+    .hero-eyebrow {
+      font-size: 11.5px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase;
+      color: var(--blue); margin-bottom: 14px;
+    }
+    .hero-h1 {
+      font-size: 48px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.06;
+      color: var(--ink);
+    }
+    .hero-sub {
+      font-size: 22px; font-weight: 500; letter-spacing: -0.02em; color: var(--ink-2);
+      margin-top: 8px;
+    }
+    .hero-desc {
+      font-size: 14px; color: var(--muted); margin-top: 16px; line-height: 1.72;
+      max-width: 390px;
+    }
+    .hero-bottom {
+      margin-top: 28px; display: flex; align-items: center; gap: 24px;
+    }
+    .hero-price-block { display: flex; align-items: baseline; gap: 6px; }
+    .hero-price { font-size: 27px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; }
+    .hero-unit { font-size: 12.5px; color: var(--muted); }
+
+    /* Shimmering Primary Sapphire CTA */
+    .btn-primary {
+      position: relative; overflow: hidden;
+      height: 44px; padding: 0 28px; border-radius: 999px;
+      background: linear-gradient(135deg, #1677ff 0%, #2563eb 100%);
+      color: #ffffff; font-size: 14px; font-weight: 600; letter-spacing: 0.01em;
+      display: inline-flex; align-items: center; gap: 8px;
+      box-shadow: 0 12px 26px -6px rgba(22, 119, 255, 0.44);
+    }
+    .btn-primary::after {
+      content: ""; position: absolute; inset: 0;
+      background: linear-gradient(110deg, rgba(255,255,255,0) 30%, rgba(255,255,255,0.34) 50%, rgba(255,255,255,0) 70%);
+      transform: translateX(-120%); transition: transform 0.65s ease;
+    }
+    .btn-primary:hover::after { transform: translateX(120%); }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 16px 32px -6px rgba(22, 119, 255, 0.54); }
+
+    /* Frosted Glass Carousel Arrows (Cleanly anchored bottom-right, never near copy) */
+    .car-arrow {
+      position: absolute; bottom: 26px; z-index: 8;
+      width: 36px; height: 36px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.72); backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.94);
+      color: var(--ink); display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 6px 16px rgba(15, 35, 78, 0.08);
+      opacity: 0.78;
+      transition: opacity 0.24s ease, transform 0.22s ease, background 0.2s ease, color 0.2s ease;
+    }
+    .hero-carousel:hover .car-arrow { opacity: 1; }
+    .car-arrow:hover { background: #ffffff; color: var(--blue); transform: translateY(-1px); }
+    .car-prev { right: 74px; }
+    .car-next { right: 28px; }
+
+    /* Apple-Style Progress Pill Track */
+    .car-controls {
+      position: absolute; left: 68px; bottom: 26px; z-index: 8;
+      display: flex; align-items: center; gap: 10px;
+    }
+    .car-pill {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.55);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      font-size: 11.5px; font-weight: 600; color: var(--ink-2);
+    }
+    .car-pill:hover { background: rgba(255, 255, 255, 0.88); }
+    .car-pill.active {
+      background: rgba(255, 255, 255, 0.92); color: var(--ink);
+      box-shadow: 0 6px 18px rgba(22, 119, 255, 0.12);
+    }
+    .car-bar {
+      width: 22px; height: 3px; border-radius: 99px;
+      background: rgba(22, 119, 255, 0.16); overflow: hidden;
+      transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .car-pill.active .car-bar { width: 46px; }
+    .car-bar-fill {
+      height: 100%; width: 0%; border-radius: 99px; background: var(--blue);
+    }
+    .car-pill.active .car-bar-fill {
+      animation: fillProgress var(--slide-dur) linear forwards;
+    }
+    .hero-carousel.paused .car-pill.active .car-bar-fill {
+      animation-play-state: paused;
+    }
+    @keyframes fillProgress {
+      from { width: 0%; }
+      to { width: 100%; }
+    }
+
+    /* Whisper-Quiet Editorial Spec Line */
+    .promise-line {
+      margin: 26px 8px 0; padding: 16px 0;
+      border-bottom: 1px solid var(--hairline);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 13px; color: var(--ink-2); font-weight: 500;
+    }
+    .promise-item { display: inline-flex; align-items: center; gap: 8px; }
+    .promise-dot { width: 5px; height: 5px; border-radius: 99px; background: #93c5fd; }
+
+    /* =========================================================
+       SECTION HEADERS & SCROLL REVEAL
+       ========================================================= */
+    .sec-head {
+      display: flex; align-items: baseline; justify-content: space-between;
+      margin: 58px 0 24px;
+    }
+    .sec-title {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 22px; font-weight: 700; letter-spacing: -0.025em; color: var(--ink);
+    }
+    .sec-accent { width: 4px; height: 18px; border-radius: 99px; background: var(--blue); }
+    .sec-note { font-size: 13px; color: var(--muted); font-weight: 400; }
+
+    .reveal {
+      opacity: 0; transform: translateY(22px);
+      transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .reveal.in { opacity: 1; transform: translateY(0); }
+
+    /* =========================================================
+       4-COL GALLERY PRODUCT CARDS (3D TILT + SPECULAR GLINT)
+       ========================================================= */
+    .prod-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; perspective: 1200px; }
+    .p-card {
+      position: relative; overflow: hidden;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 26px; padding: 14px 14px 22px;
+      display: flex; flex-direction: column;
+      box-shadow: var(--shadow-soft);
+      cursor: pointer;
+      transform-style: preserve-3d;
+      will-change: transform;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, border-color 0.28s ease;
+    }
+    /* Specular glass spotlight following cursor */
+    .p-card::before {
+      content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+      background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(22, 119, 255, 0.08), transparent 65%);
+      opacity: 0; transition: opacity 0.3s ease;
+    }
+    .p-card:hover::before { opacity: 1; }
+    .p-card:hover {
+      box-shadow: var(--shadow-lift);
+      border-color: rgba(22, 119, 255, 0.24);
+    }
+
+    .p-stage {
+      width: 100%; aspect-ratio: 1 / 1;
+      border-radius: 18px; background: var(--stage);
+      overflow: hidden; margin-bottom: 18px; position: relative; z-index: 1;
+    }
+    .p-stage img {
+      width: 100%; height: 100%; object-fit: cover;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .p-card:hover .p-stage img { transform: scale(1.06); }
+
+    .p-body { padding: 0 8px; display: flex; flex-direction: column; flex: 1; position: relative; z-index: 3; }
+    .p-cat { font-size: 11px; font-weight: 600; color: var(--blue); letter-spacing: 0.04em; margin-bottom: 5px; }
+    .p-name { font-size: 17px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; }
+    .p-spec { font-size: 12.5px; color: var(--muted); margin-top: 6px; line-height: 1.55; flex: 1; }
+
+    .p-foot {
+      margin-top: 18px; padding-top: 14px;
+      border-top: 1px solid var(--hairline);
+      display: flex; align-items: baseline; justify-content: space-between;
+    }
+    .p-price { font-size: 18px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; }
+    .p-action {
+      font-size: 13px; font-weight: 600; color: var(--blue);
+      display: inline-flex; align-items: center; gap: 3px;
+      transition: transform 0.2s ease;
+    }
+    .p-card:hover .p-action { transform: translateX(3px); }
+
+    /* =========================================================
+       ORDERS & SERVICE CARDS
+       ========================================================= */
+    .order-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .o-card {
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 24px; padding: 22px 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      box-shadow: var(--shadow-soft);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+    }
+    .o-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-lift); border-color: rgba(22, 119, 255, 0.2); }
+    .o-top { display: flex; align-items: center; justify-content: space-between; }
+    .o-no { font-size: 13px; font-weight: 600; color: var(--muted); }
+    .o-amt { font-size: 14px; font-weight: 700; color: var(--ink); }
+    .o-prod { font-size: 15.5px; font-weight: 700; color: var(--ink); letter-spacing: -0.01em; }
+    .o-meta { font-size: 12.5px; color: var(--ink-2); line-height: 1.6; }
+    .o-links {
+      margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--hairline);
+      display: flex; align-items: center; gap: 18px;
+    }
+    .o-link { font-size: 12.5px; font-weight: 600; color: var(--blue); }
+    .o-link:hover { text-decoration: underline; }
+    .o-link.subtle { color: var(--ink-2); font-weight: 500; }
+    .o-link.subtle:hover { color: var(--ink); }
+
+    /* =========================================================
+       SINGLE FLOATING ZHIBAO ORB WITH BREATHING HALO
+       ========================================================= */
+    .zhibao-fab {
+      position: fixed; right: 28px; bottom: 28px; z-index: 75;
+      height: 54px; padding: 5px 18px 5px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.98);
+      box-shadow: 0 14px 36px rgba(22, 119, 255, 0.2), 0 2px 6px rgba(15, 23, 42, 0.05);
+      display: flex; align-items: center; gap: 10px;
+    }
+    .zhibao-fab::before {
+      content: ""; position: absolute; inset: -3px; border-radius: 999px; z-index: -1;
+      border: 1.5px solid rgba(22, 119, 255, 0.28);
+      animation: orbPulse 2.8s ease-out infinite;
+    }
+    @keyframes orbPulse {
+      0% { transform: scale(1); opacity: 0.7; }
+      75% { transform: scale(1.08, 1.24); opacity: 0; }
+      100% { transform: scale(1.08, 1.24); opacity: 0; }
+    }
+    .zhibao-fab:hover { transform: translateY(-2px); box-shadow: 0 18px 42px rgba(22, 119, 255, 0.3); }
+    .zhibao-fab.hidden { opacity: 0; transform: scale(0.9); pointer-events: none; }
+    .zhibao-fab img { width: 42px; height: 42px; border-radius: 999px; object-fit: cover; border: 2px solid #eef5ff; }
+    .zhibao-fab-text { text-align: left; }
+    .zhibao-fab-title { font-size: 13.5px; font-weight: 700; color: var(--ink); line-height: 1.2; }
+    .zhibao-fab-sub { font-size: 11px; color: var(--blue); font-weight: 500; margin-top: 1px; }
+
+    /* =========================================================
+       ALIPAY ABAO-STYLE ICE-BLUE AI ASSISTANT DRAWER
+       ========================================================= */
+    .abao-drawer {
+      position: fixed; right: 28px; bottom: 24px; z-index: 95;
+      width: 416px; max-width: calc(100vw - 32px);
+      height: 740px; max-height: calc(100vh - 48px);
+      border-radius: 30px;
+      background: linear-gradient(180deg, #e5efff 0%, #eff5ff 44%, #eaf3ff 100%);
+      box-shadow: 0 32px 80px rgba(15, 35, 78, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.94);
+      display: flex; flex-direction: column; overflow: hidden;
+      transform-origin: bottom right;
+      transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .abao-drawer.closed { opacity: 0; transform: scale(0.93) translateY(20px); pointer-events: none; }
+
+    .abao-top {
+      padding: 16px 18px 12px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .abao-brand {
+      display: flex; align-items: center; gap: 9px;
+    }
+    .abao-brand img {
+      width: 28px; height: 28px; border-radius: 999px; object-fit: cover;
+      border: 1.5px solid #ffffff; box-shadow: 0 3px 8px rgba(22, 119, 255, 0.14);
+    }
+    .abao-brand-title { font-size: 15.5px; font-weight: 700; color: var(--ink); letter-spacing: -0.01em; }
+    .abao-top-icons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+    .abao-circle-btn {
+      width: 28px; height: 28px; border-radius: 999px;
+      border: 1.4px solid rgba(30, 41, 59, 0.25); color: #334155;
+      display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600;
+    }
+    .abao-circle-btn:hover { background: rgba(255,255,255,0.85); border-color: #1e293b; color: #0f172a; }
+
+    .abao-stream {
+      flex: 1; overflow-y: auto; padding: 6px 16px 14px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .ab-user {
+      align-self: flex-end; max-width: 82%;
+      background: var(--blue); color: #ffffff;
+      padding: 10px 15px; border-radius: 18px 18px 4px 18px;
+      font-size: 14px; line-height: 1.5; font-weight: 500;
+      box-shadow: 0 4px 14px rgba(22,119,255,0.2);
+    }
+
+    .ab-ai-block { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+    .ab-summary-row { display: flex; align-items: flex-start; gap: 10px; }
+    .ab-avatar {
+      width: 38px; height: 38px; border-radius: 999px; object-fit: cover; flex-shrink: 0;
+      border: 2px solid #ffffff; box-shadow: 0 4px 10px rgba(37,99,235,0.12);
+    }
+    .ab-summary-bubble {
+      background: rgba(255,255,255,0.94); color: #111827;
+      padding: 12px 15px; border-radius: 4px 18px 18px 18px;
+      font-size: 14px; line-height: 1.58;
+      box-shadow: 0 4px 16px rgba(37,99,235,0.05);
+    }
+
+    .ab-sheet {
+      background: #ffffff; border-radius: 22px; padding: 16px 16px 18px;
+      box-shadow: 0 6px 22px rgba(30, 58, 138, 0.05);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .ab-ref-line {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12px; color: #8c95a6; font-weight: 600;
+    }
+    .ab-sec-title {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 15.5px; font-weight: 700; color: var(--abao-head);
+    }
+    .ab-sec-bar { width: 4px; height: 15px; border-radius: 99px; background: var(--blue); }
+    .ab-sec-bar.danger { background: #dc2626; }
+    .ab-sec-bar.emerald { background: #059669; }
+
+    .ab-data-card {
+      background: linear-gradient(180deg, #f3f8ff 0%, #f8fbff 100%);
+      border: 1px solid #e5effd; border-radius: 16px; padding: 14px 15px;
+    }
+    .ab-data-card.emerald { background: linear-gradient(180deg, #eefcf5 0%, #f7fefb 100%); border-color: #bbf7d0; }
+    .ab-data-sub { font-size: 12px; color: #475569; font-weight: 600; }
+    .ab-data-hero { font-size: 25px; font-weight: 700; color: var(--ink); margin-top: 3px; letter-spacing: -0.02em; }
+    .ab-data-hero.emerald { color: #047857; }
+    .ab-metrics-3 {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+      margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(59,130,246,0.1);
+    }
+    .ab-m-k { font-size: 11px; color: #7b8799; }
+    .ab-m-v { font-size: 13px; font-weight: 700; color: var(--ink); margin-top: 2px; }
+    .ab-m-v.success { color: #059669; }
+    .ab-m-v.danger { color: #dc2626; }
+    .ab-m-v.info { color: var(--blue); }
+    .ab-m-v.warning { color: #d97706; }
+
+    .ab-body-txt { font-size: 13.5px; color: #1f2937; line-height: 1.65; white-space: pre-line; }
+    .ab-link-icon {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 16px; height: 16px; border-radius: 99px; background: #eff6ff; color: #2563eb;
+      font-size: 10px; vertical-align: middle; margin-left: 3px;
+    }
+    .ab-sys {
+      align-self: center; background: rgba(255,255,255,0.82); color: #1d4ed8;
+      padding: 6px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 600; text-align: center;
+    }
+    .ab-csat {
+      background: #ffffff; border-radius: 18px; padding: 14px; text-align: center;
+      box-shadow: 0 4px 16px rgba(37,99,235,0.08); display: flex; flex-direction: column; gap: 8px;
+    }
+
+    .abao-bottom {
+      padding: 8px 16px 12px;
+      background: linear-gradient(180deg, rgba(234,243,255,0.4) 0%, #e6f0ff 100%);
+    }
+    .abao-typing { font-size: 11.5px; color: var(--blue); font-weight: 600; padding: 0 8px 6px; display: none; }
+    .abao-capsule {
+      height: 48px; background: #ffffff; border-radius: 999px;
+      padding: 0 8px; display: flex; align-items: center; gap: 8px;
+      box-shadow: 0 6px 20px rgba(30, 64, 175, 0.08);
+      border: 1px solid rgba(255,255,255,0.95);
+    }
+    .abao-plus {
+      width: 34px; height: 34px; border-radius: 999px;
+      display: flex; align-items: center; justify-content: center; color: #1e293b; font-size: 20px;
+    }
+    .abao-plus:hover { background: #f1f5f9; }
+    .abao-inp { flex: 1; border: none; outline: none; background: transparent; font-size: 14px; color: #111827; }
+    .abao-inp::placeholder { color: #94a3b8; }
+    .abao-voice-send {
+      width: 34px; height: 34px; border-radius: 999px;
+      border: 1.5px solid #1e293b; color: #1e293b;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .abao-voice-send.ready { background: var(--blue); border-color: var(--blue); color: #ffffff; }
+
+    .abao-4grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+      margin-top: 12px; padding: 0 6px;
+    }
+    .abao-tile { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+    .abao-sq {
+      width: 44px; height: 44px; border-radius: 14px; background: #ffffff;
+      box-shadow: 0 4px 12px rgba(30, 58, 138, 0.06);
+      display: flex; align-items: center; justify-content: center; color: #1e293b;
+    }
+    .abao-tile:hover .abao-sq { transform: translateY(-2px); color: var(--blue); }
+    .abao-tile span { font-size: 11.5px; font-weight: 600; color: #334155; }
+    .abao-disclaimer { text-align: center; font-size: 10.5px; color: #94a3b8; margin-top: 8px; }
+
+    @media (max-width: 1024px) {
+      .prod-grid { grid-template-columns: repeat(2, 1fr); }
+      .order-grid { grid-template-columns: 1fr; }
+      .promise-line { flex-wrap: wrap; gap: 12px; }
+      .hero-inner { padding: 0 32px 48px; }
+      .car-controls { left: 32px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- AMBIENT AURORA LIGHT FIELD -->
+  <div class="aurora-bg" aria-hidden="true">
+    <div class="aurora-orb aurora-1"></div>
+    <div class="aurora-orb aurora-2"></div>
+  </div>
+
+  <!-- PURE BRAND FROSTED HEADER (ZERO USELESS / ADMIN BUTTONS) -->
+  <header class="glass-nav" id="top">
+    <div class="glass-nav-in">
+      <a href="#top" class="brand">
+        <span class="brand-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2"><polygon points="12 2 15.2 8.8 22 12 15.2 15.2 12 22 8.8 15.2 2 12 8.8 8.8 12 2"/></svg>
+        </span>
+        <span class="brand-name">星枢智控</span>
+        <span class="brand-en">AETHER</span>
+      </a>
+
+      <nav class="nav-anchors">
+        <a href="#products">旗舰机型</a>
+        <a href="#orders">采购订单</a>
+        <a href="#help">服务保障</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="store-wrap">
+    <!-- CINEMATIC 3-SLIDE PANORAMIC HERO CAROUSEL -->
+    <section class="hero-carousel" id="hero-carousel">
+      <!-- Slide 0: INV-75K-PRO -->
+      <div class="hero-slide active" data-slide="0">
+        <div class="hero-bg-wrap">
+          <img class="hero-bg" src="static/assets/hero_flagship_blue.jpg" alt="INV-75K-PRO 智控变频旗舰主机" />
+        </div>
+        <div class="hero-grad"></div>
+        <div class="hero-sheen"></div>
+        <div class="hero-inner">
+          <div class="hero-copy">
+            <div class="hero-eyebrow hero-anim d1">Flagship Series · 2026</div>
+            <h1 class="hero-h1 hero-anim d2">INV-75K-PRO</h1>
+            <div class="hero-sub hero-anim d3">智控变频旗舰主机</div>
+            <p class="hero-desc hero-anim d4">CNC 航空铝合金精雕机身，蓝宝石状态光环。苏州仓现货 48 小时顺丰重货直发，享 24 个月原厂质保与故障免费备机。</p>
+            <div class="hero-bottom hero-anim d5">
+              <div class="hero-price-block">
+                <span class="hero-price mono">¥18,500</span>
+                <span class="hero-unit">/ 台起</span>
+              </div>
+              <button class="btn-primary" data-ask="INV-75K-PRO 变频主机的 2026 渠道标准报价和起订量是多少？">咨询智宝</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Slide 1: SRV-15K-A -->
+      <div class="hero-slide" data-slide="1">
+        <div class="hero-bg-wrap">
+          <img class="hero-bg" src="static/assets/hero_slide_servo.jpg" alt="SRV-15K-A 钛银精密伺服驱动套装" />
+        </div>
+        <div class="hero-grad"></div>
+        <div class="hero-sheen"></div>
+        <div class="hero-inner">
+          <div class="hero-copy">
+            <div class="hero-eyebrow hero-anim d1">Precision Motion · 2026</div>
+            <h1 class="hero-h1 hero-anim d2">SRV-15K-A</h1>
+            <div class="hero-sub hero-anim d3">钛银精密伺服驱动套装</div>
+            <p class="hero-desc hero-anim d4">全闭环高响应无刷伺服电机搭配超薄数字放大器，微米级定位精度，专为高节拍自动化产线打造。</p>
+            <div class="hero-bottom hero-anim d5">
+              <div class="hero-price-block">
+                <span class="hero-price mono">¥9,600</span>
+                <span class="hero-unit">/ 套起</span>
+              </div>
+              <button class="btn-primary" data-ask="SRV-15K-A 伺服驱动套装的 2026 渠道标准报价和起订量是多少？">咨询智宝</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Slide 2: INV-45K-ECO -->
+      <div class="hero-slide" data-slide="2">
+        <div class="hero-bg-wrap">
+          <img class="hero-bg" src="static/assets/hero_slide_eco.jpg" alt="INV-45K-ECO 冰白边缘智控节能主机" />
+        </div>
+        <div class="hero-grad"></div>
+        <div class="hero-sheen"></div>
+        <div class="hero-inner">
+          <div class="hero-copy">
+            <div class="hero-eyebrow hero-anim d1">Edge Silent · 2026</div>
+            <h1 class="hero-h1 hero-anim d2">INV-45K-ECO</h1>
+            <div class="hero-sub hero-anim d3">冰白边缘智控节能主机</div>
+            <p class="hero-desc hero-anim d4">一体化极简铝合金静音立方，综合能耗降低 18%，支持即插即用边缘监测与远程工况诊断。</p>
+            <div class="hero-bottom hero-anim d5">
+              <div class="hero-price-block">
+                <span class="hero-price mono">¥11,200</span>
+                <span class="hero-unit">/ 台起</span>
+              </div>
+              <button class="btn-primary" data-ask="INV-45K-ECO 变频主机的 2026 渠道标准报价和起订量是多少？">咨询智宝</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hover Arrows -->
+      <button class="car-arrow car-prev" id="car-prev" aria-label="上一张">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <button class="car-arrow car-next" id="car-next" aria-label="下一张">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+
+      <!-- Progress Pill Switchers -->
+      <div class="car-controls" id="car-controls">
+        <button class="car-pill active" data-goto="0">
+          <span class="mono">01</span><span>INV-75K-PRO</span>
+          <span class="car-bar"><span class="car-bar-fill"></span></span>
+        </button>
+        <button class="car-pill" data-goto="1">
+          <span class="mono">02</span><span>SRV-15K-A</span>
+          <span class="car-bar"><span class="car-bar-fill"></span></span>
+        </button>
+        <button class="car-pill" data-goto="2">
+          <span class="mono">03</span><span>INV-45K-ECO</span>
+          <span class="car-bar"><span class="car-bar-fill"></span></span>
+        </button>
+      </div>
+    </section>
+
+    <!-- WHISPER-QUIET PROMISE LINE -->
+    <div class="promise-line reveal in">
+      <span class="promise-item"><span class="promise-dot"></span>官方直营阶梯价 · 含 13% 增值税专票</span>
+      <span class="promise-item"><span class="promise-dot"></span>苏州仓现货 · 48 小时顺丰重货</span>
+      <span class="promise-item"><span class="promise-dot"></span>24 个月原厂质保 · 故障免费先行备机</span>
+      <span class="promise-item"><span class="promise-dot"></span>7×24 智宝专属技术顾问</span>
+    </div>
+
+    <!-- 4-COL GALLERY PRODUCT CARDS -->
+    <div class="sec-head reveal" id="products">
+      <h2 class="sec-title"><span class="sec-accent"></span><span>2026 旗舰机型</span></h2>
+      <span class="sec-note">点击任意机型，由智宝提供精准阶梯核价</span>
+    </div>
+    <div class="prod-grid" id="mall-prod-grid"></div>
+
+    <!-- MY ORDERS -->
+    <div class="sec-head reveal" id="orders">
+      <h2 class="sec-title"><span class="sec-accent"></span><span>我的采购订单</span></h2>
+      <span class="sec-note">实时同步物流与专票进度</span>
+    </div>
+    <div class="order-grid" id="mall-order-grid"></div>
+
+    <!-- SERVICE POLICIES -->
+    <div class="sec-head reveal" id="help">
+      <h2 class="sec-title"><span class="sec-accent"></span><span>服务与保障</span></h2>
+      <span class="sec-note">现行官方条款</span>
+    </div>
+    <div class="order-grid" id="mall-help-grid"></div>
+  </main>
+
+  <!-- SINGLE FLOATING ZHIBAO ORB WITH BREATHING HALO -->
+  <button class="zhibao-fab" id="fab-zhibao" title="打开智宝 AI 顾问">
+    <img src="static/assets/avatar_zhibao.jpg" alt="智宝" />
+    <div class="zhibao-fab-text">
+      <div class="zhibao-fab-title">问智宝</div>
+      <div class="zhibao-fab-sub">报价 · 物流 · 售后</div>
+    </div>
+  </button>
+
+  <!-- ALIPAY ABAO-STYLE ICE-BLUE AI ASSISTANT DRAWER -->
+  <div class="abao-drawer closed" id="abao-drawer">
+    <div class="abao-top">
+      <div class="abao-brand">
+        <img src="static/assets/avatar_zhibao.jpg" alt="智宝" />
+        <span class="abao-brand-title">智宝</span>
+      </div>
+      <div class="abao-top-icons">
+        <button class="abao-circle-btn" id="btn-new-chat" title="发起新会话">+</button>
+        <button class="abao-circle-btn" onclick="closeAbao()" title="收起智宝">×</button>
+      </div>
+    </div>
+
+    <div class="abao-stream" id="abao-stream"></div>
+
+    <div class="abao-bottom">
+      <div class="abao-typing" id="abao-typing">智宝正在核验知识库...</div>
+      <div class="abao-capsule">
+        <input type="file" id="abao-file" style="display:none;" accept="image/*,.pdf" />
+        <button class="abao-plus" id="abao-plus-btn" title="上传故障照片或文档">+</button>
+        <input class="abao-inp" id="abao-inp" placeholder="发消息或按住说话..." />
+        <button class="abao-voice-send" id="abao-send-btn" title="发送 / 语音提问">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+        </button>
+      </div>
+
+      <div class="abao-4grid">
+        <button class="abao-tile" data-ask="INV-75K-PRO 变频主机的 2026 渠道标准报价和起订量是多少？">
+          <div class="abao-sq"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+          <span>查报价</span>
+        </button>
+        <button class="abao-tile" data-ask="请问订单 ORD-2026-08914 的顺丰物流和 13% 专票进度？">
+          <div class="abao-sq"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></div>
+          <span>查订单</span>
+        </button>
+        <button class="abao-tile" data-ask="INV-75K-PRO 报 E04 过流故障怎么处理，在保吗？">
+          <div class="abao-sq"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></div>
+          <span>报修质保</span>
+        </button>
+        <button class="abao-tile" data-ask="帮我转人工客服">
+          <div class="abao-sq"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
+          <span>转人工</span>
+        </button>
+      </div>
+      <div class="abao-disclaimer">内容由星枢知识库实时核验生成</div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const $$ = (s) => Array.from(document.querySelectorAll(s));
+    const esc = (s = "") => String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+    const md = (s = "") => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+
+    /* =========================================================
+       CINEMATIC 3-SLIDE CAROUSEL ENGINE + POINTER PARALLAX
+       ========================================================= */
+    const slides = $$(".hero-slide");
+    const pills = $$(".car-pill");
+    const carousel = $("#hero-carousel");
+    const SLIDE_MS = 5500;
+    let curSlide = 0;
+    let slideTimer = null;
+
+    function goSlide(idx) {
+      curSlide = (idx + slides.length) % slides.length;
+      slides.forEach((el, i) => el.classList.toggle("active", i === curSlide));
+      pills.forEach((p, i) => {
+        p.classList.remove("active");
+        // Force reflow so linear progress bar restarts cleanly
+        void p.offsetWidth;
+        if (i === curSlide) p.classList.add("active");
+      });
+      restartTimer();
+    }
+
+    function restartTimer() {
+      clearInterval(slideTimer);
+      slideTimer = setInterval(() => {
+        if (!carousel.classList.contains("paused")) goSlide(curSlide + 1);
+      }, SLIDE_MS);
+    }
+
+    pills.forEach(p => p.addEventListener("click", () => goSlide(Number(p.dataset.goto))));
+    $("#car-prev").addEventListener("click", () => goSlide(curSlide - 1));
+    $("#car-next").addEventListener("click", () => goSlide(curSlide + 1));
+
+    carousel.addEventListener("mouseenter", () => carousel.classList.add("paused"));
+    carousel.addEventListener("mouseleave", () => {
+      carousel.classList.remove("paused");
+      $$(".hero-bg-wrap").forEach(w => { w.style.transform = "translate3d(0,0,0)"; });
+    });
+    carousel.addEventListener("mousemove", (e) => {
+      const r = carousel.getBoundingClientRect();
+      const dx = ((e.clientX - r.left) / r.width - 0.5) * -14;
+      const dy = ((e.clientY - r.top) / r.height - 0.5) * -10;
+      const activeWrap = slides[curSlide].querySelector(".hero-bg-wrap");
+      if (activeWrap) activeWrap.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+    });
+    restartTimer();
+
+    /* =========================================================
+       SCROLL REVEAL & 3D MAGNETIC CARD TILT + SPECULAR SPOTLIGHT
+       ========================================================= */
+    const revObs = new IntersectionObserver((entries) => {
+      entries.forEach(en => { if (en.isIntersecting) { en.target.classList.add("in"); revObs.unobserve(en.target); } });
+    }, { threshold: 0.08 });
+    function observeReveals() {
+      $$(".reveal").forEach((el, idx) => {
+        if (!el.classList.contains("in")) {
+          el.style.transitionDelay = `${Math.min(idx % 4, 3) * 0.07}s`;
+          revObs.observe(el);
+        }
+      });
+    }
+    observeReveals();
+
+    function bindCardVFX() {
+      $$(".p-card").forEach(card => {
+        card.addEventListener("mousemove", (e) => {
+          const r = card.getBoundingClientRect();
+          const px = (e.clientX - r.left) / r.width;
+          const py = (e.clientY - r.top) / r.height;
+          const rx = (0.5 - py) * 7.5;
+          const ry = (px - 0.5) * 7.5;
+          card.style.setProperty("--mx", `${(px * 100).toFixed(1)}%`);
+          card.style.setProperty("--my", `${(py * 100).toFixed(1)}%`);
+          card.style.transform = `translateY(-6px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+        });
+        card.addEventListener("mouseleave", () => {
+          card.style.transform = "";
+        });
+      });
+    }
+
+    /* =========================================================
+       STORE DATA & LIVE WEBSOCKET ABAO AI DRAWER
+       ========================================================= */
+    const PROD_META = {
+      "INV-75K-PRO": { img: "static/assets/prod_inv75k_pro.jpg", cat: "旗舰变频", spec: "75kW 矢量智控塔式主机 · 蓝宝石状态光环" },
+      "INV-75K-STD": { img: "static/assets/prod_inv75k_std.jpg", cat: "标准驱动", spec: "75kW 卧式双风道模块 · 10 台起享渠道价" },
+      "INV-45K-ECO": { img: "static/assets/prod_inv45k_eco.jpg", cat: "边缘节能", spec: "45kW 极简冰白智控立方 · 超低静音运行" },
+      "SRV-15K-A":   { img: "static/assets/prod_srv15k_a.jpg",   cat: "伺服套装", spec: "钛银无刷伺服电机 + 紧凑数字放大器" },
+    };
+
+    let convId = localStorage.getItem("fde_c_conv_id") || "conv-001";
+    let cws = null;
+    let selectedStars = 5;
+
+    window.openAbao = () => {
+      $("#abao-drawer").classList.remove("closed");
+      $("#fab-zhibao").classList.add("hidden");
+      loadChat();
+    };
+    window.closeAbao = () => {
+      $("#abao-drawer").classList.add("closed");
+      $("#fab-zhibao").classList.remove("hidden");
+    };
+
+    function connectWS() {
+      if (cws) { try { cws.close(); } catch {} }
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      cws = new WebSocket(`${proto}//${location.host}/ws/customer/${convId}`);
+      cws.onclose = () => { setTimeout(connectWS, 3000); };
+      cws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.event === "agent_typing") {
+          $("#abao-typing").textContent = `${msg.agent_name || "智宝"} 正在输入...`;
+          $("#abao-typing").style.display = msg.is_typing ? "block" : "none";
+        } else {
+          loadChat();
+        }
+      };
+    }
+
+    async function loadStore() {
+      const data = await fetch("/api/c/bootstrap").then(r => r.json());
+      $("#mall-prod-grid").innerHTML = (data.products || []).map(p => {
+        const meta = PROD_META[p.model] || PROD_META["INV-75K-PRO"];
+        const priceNum = (p.standard_price || "").split("/")[0].trim();
+        return `
+          <article class="p-card reveal" data-ask="请问 ${esc(p.model)} 的 2026 渠道标准报价和起订量是多少？">
+            <div class="p-stage">
+              <img src="${meta.img}" alt="${esc(p.model)}" />
+            </div>
+            <div class="p-body">
+              <div class="p-cat">${esc(meta.cat)}</div>
+              <div class="p-name mono">${esc(p.model)}</div>
+              <div class="p-spec">${esc(meta.spec)}</div>
+              <div class="p-foot">
+                <span class="p-price mono">${esc(priceNum)}</span>
+                <span class="p-action">询价 ›</span>
+              </div>
+            </div>
+          </article>`;
+      }).join("");
+
+      $("#mall-order-grid").innerHTML = (data.orders || []).map(o => `
+        <div class="o-card reveal">
+          <div class="o-top">
+            <span class="o-no mono">${esc(o.order_no)}</span>
+            <span class="o-amt mono">${esc(o.total_amount)}</span>
+          </div>
+          <div class="o-prod">${esc(o.product_name)} × ${o.qty}</div>
+          <div class="o-meta">${esc(o.shipping_status)}<br/>质保至 ${esc(o.warranty_until)} · ${esc(o.invoice_status)}</div>
+          <div class="o-links">
+            <button class="o-link" data-ask="请问订单 ${esc(o.order_no)} 的顺丰物流和 13% 专票进度？">查物流与专票</button>
+            <button class="o-link subtle" data-ask="我的订单 ${esc(o.order_no)} 设备报 E04 过流故障怎么处理，在保吗？">报修与备机</button>
+          </div>
+        </div>
+      `).join("");
+
+      $("#mall-help-grid").innerHTML = (data.help_articles || []).slice(0, 3).map(h => `
+        <div class="o-card reveal" style="cursor:pointer;" data-ask="请帮我解释一下 ${esc(h.title)} 的最新核心要求">
+          <span class="o-no mono" style="color:var(--blue);">${esc(h.doc_code)}</span>
+          <div class="o-prod" style="line-height:1.45;">${esc(h.title)}</div>
+          <div class="o-meta">${esc(h.summary)}</div>
+        </div>
+      `).join("");
+
+      bindAskButtons();
+      bindCardVFX();
+      observeReveals();
+    }
+
+    function renderAbaoAnswer(m) {
+      const card = m.rich_card;
+      const cites = m.citations || [];
+      const refCount = Math.max(cites.length, card ? 2 : 1);
+      const summaryLine = (m.content || "").split("\n")[0].replace(/\*\*/g, "");
+      const bodyRest = (m.content || "").split("\n").slice(1).join("\n").trim() || m.content;
+      const isShield = card && card.type === "rbac_shield";
+      const isAlert = card && card.type === "danger_alert";
+      const secTitle = isShield
+        ? "权限安全物理拦截"
+        : (card && card.type === "policy_verified")
+        ? "现行制度核验"
+        : (card && card.type === "order_card")
+        ? "订单与质保核验"
+        : (card && card.type === "graph_multihop")
+        ? "GraphRAG 多跳图谱溯源"
+        : (card && card.type === "action_confirm")
+        ? "高危写操作二次确认"
+        : (card && card.type === "acd_escalation")
+        ? "ACD 情绪升级人工直连"
+        : "今日精准核价";
+      const heroVal = card && card.metrics && card.metrics[0] ? card.metrics[0].value : "";
+      const restMetrics = card && card.metrics ? card.metrics.slice(1, 4) : [];
+      const confirmBtnHtml =
+        card && card.type === "action_confirm" && card.action_token
+          ? `<div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+               <button onclick="cConfirmAction('${esc(card.action_token)}', this)" style="padding:7px 14px;border-radius:999px;border:0;background:#1677ff;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">✓ 确认执行（防重锁）</button>
+               <span id="c-act-${esc(card.action_token)}" style="font-size:11.5px;color:#64748b;" class="mono">待二次确认</span>
+             </div>`
+          : "";
+
+      return `
+        <div class="ab-ai-block">
+          <div class="ab-summary-row">
+            <img class="ab-avatar" src="static/assets/avatar_zhibao.jpg" alt="智宝" />
+            <div class="ab-summary-bubble">${esc(summaryLine)}</div>
+          </div>
+
+          <div class="ab-sheet">
+            <div class="ab-ref-line">❝ 参考 ${refCount} 篇现行生效资料</div>
+            <div class="ab-sec-title">
+              <span class="ab-sec-bar ${isShield ? "emerald" : isAlert ? "danger" : ""}"></span>
+              <span>${secTitle}</span>
+            </div>
+
+            ${card ? `
+              <div class="ab-data-card ${isShield ? "emerald" : ""}">
+                <div class="ab-data-sub">${esc(card.title)}</div>
+                <div class="ab-data-hero mono ${isShield ? "emerald" : ""}">${esc(heroVal)}</div>
+                ${restMetrics.length ? `
+                  <div class="ab-metrics-3">
+                    ${restMetrics.map(x => `
+                      <div>
+                        <div class="ab-m-k">${esc(x.label)}</div>
+                        <div class="ab-m-v mono ${esc(x.tone || "")}">${esc(x.value)}</div>
+                      </div>
+                    `).join("")}
+                  </div>` : ""}
+                ${confirmBtnHtml}
+              </div>` : ""}
+
+            <div class="ab-body-txt">${md(bodyRest)}${cites.length ? `<span class="ab-link-icon" title="${esc(cites[0].doc_code + ' ' + cites[0].location)}">🔗</span>` : ""}</div>
+
+            ${cites.length ? `
+              <div style="padding-top:8px;border-top:1px solid #f1f5f9;font-size:11.5px;color:#64748b;" class="mono">
+                溯源坐标：${cites.map(c => `${esc(c.doc_code)} · ${esc(c.location)}`).join(" | ")}
+              </div>` : ""}
+          </div>
+        </div>
+      `;
+    }
+
+    window.cConfirmAction = async (token, btn) => {
+      if (btn) btn.disabled = true;
+      const lbl = document.getElementById(`c-act-${token}`);
+      try {
+        const res = await fetch("/api/actions/confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action_token: token, operator: "C端客户二次确认" }),
+        }).then(r => r.json());
+        if (lbl) {
+          lbl.style.color = res.idempotent_replay ? "#d97706" : "#059669";
+          lbl.textContent = res.idempotent_replay ? `幂等拦截 (${res.ticket_id})` : `✓ 已受理 (${res.ticket_id})`;
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+
+    async function loadChat() {
+      const res = await fetch(`/api/c/conversations/${convId}`);
+      if (!res.ok) { convId = "conv-001"; localStorage.setItem("fde_c_conv_id", convId); return loadChat(); }
+      const conv = await res.json();
+      const box = $("#abao-stream");
+      let html = (conv.messages || []).map(m => {
+        if (m.sender_type === "customer") {
+          const att = m.attachment ? (m.attachment.is_image ? `<img src="${esc(m.attachment.url)}" style="max-width:190px;border-radius:10px;margin-top:6px;display:block;" />` : `<div style="margin-top:4px;font-size:12px;">📎 ${esc(m.attachment.name)}</div>`) : "";
+          return `<div class="ab-user">${esc(m.content)}${att}</div>`;
+        }
+        if (m.sender_type === "system") {
+          return `<div class="ab-sys">${esc(m.content)}</div>`;
+        }
+        if (m.sender_type === "agent") {
+          return `
+            <div class="ab-summary-row">
+              <div style="width:36px;height:36px;border-radius:99px;background:#1677ff;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0;">王</div>
+              <div class="ab-summary-bubble" style="border:1px solid #bfdbfe;">
+                <div style="font-size:11px;font-weight:700;color:#1677ff;margin-bottom:3px;">${esc(m.sender_name)} · 人工专席</div>
+                ${md(m.content)}
+              </div>
+            </div>`;
+        }
+        return renderAbaoAnswer(m);
+      }).join("");
+
+      if (conv.csat_requested && (!conv.csat_score || conv.csat_score === 0)) {
+        html += `
+          <div class="ab-csat">
+            <div style="font-weight:700;font-size:14px;color:#111827;">本次服务是否解决了您的问题？</div>
+            <div style="display:flex;justify-content:center;gap:8px;">
+              ${[1,2,3,4,5].map(n => `<button style="font-size:26px;color:${n <= selectedStars ? "#f59e0b" : "#d4d4d8"};" data-star="${n}">★</button>`).join("")}
+            </div>
+            <input id="ab-csat-txt" class="abao-inp" placeholder="写一句评价建议（可选）" style="background:#f4f7fb;border-radius:10px;padding:8px 12px;font-size:12.5px;" />
+            <button id="ab-csat-btn" style="height:34px;border-radius:999px;background:#1677ff;color:#fff;font-weight:700;font-size:13px;">提交 ${selectedStars} 星评价</button>
+          </div>`;
+      }
+
+      box.innerHTML = html;
+      box.scrollTop = box.scrollHeight;
+
+      $$("[data-star]").forEach(b => b.addEventListener("click", () => {
+        selectedStars = Number(b.dataset.star);
+        loadChat();
+      }));
+      if ($("#ab-csat-btn")) {
+        $("#ab-csat-btn").addEventListener("click", async () => {
+          await fetch(`/api/c/conversations/${convId}/csat`, {
+            method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({ score: selectedStars, comment: $("#ab-csat-txt").value })
+          });
+          loadChat();
+        });
+      }
+    }
+
+    async function sendText(txt, attachment = null) {
+      if (!txt.trim() && !attachment) return;
+      openAbao();
+      const cid = (crypto.randomUUID ? crypto.randomUUID() : "m-" + Date.now() + "-" + Math.random().toString(16).slice(2));
+      await fetch(`/api/c/conversations/${convId}/messages`, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ content: txt.trim(), attachment, client_msg_id: cid })
+      });
+      await loadChat();
+    }
+
+    function bindAskButtons() {
+      $$("[data-ask]").forEach(b => {
+        if (b.__bound) return;
+        b.__bound = true;
+        b.addEventListener("click", () => sendText(b.dataset.ask));
+      });
+    }
+
+    $("#fab-zhibao").addEventListener("click", openAbao);
+
+    let tmr = null;
+    $("#abao-inp").addEventListener("input", (e) => {
+      $("#abao-send-btn").classList.toggle("ready", e.target.value.trim().length > 0);
+      if (cws && cws.readyState === 1) cws.send(JSON.stringify({ event: "typing", is_typing: true }));
+      clearTimeout(tmr);
+      tmr = setTimeout(() => { if (cws && cws.readyState === 1) cws.send(JSON.stringify({ event: "typing", is_typing: false })); }, 1400);
+    });
+    $("#abao-inp").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { const v = e.target.value; e.target.value = ""; $("#abao-send-btn").classList.remove("ready"); sendText(v); }
+    });
+    $("#abao-send-btn").addEventListener("click", () => {
+      const inp = $("#abao-inp");
+      if (inp.value.trim()) { const v = inp.value; inp.value = ""; $("#abao-send-btn").classList.remove("ready"); sendText(v); }
+      else { sendText("INV-75K-PRO 变频主机的 2026 渠道标准报价和起订量是多少？"); }
+    });
+
+    $("#abao-plus-btn").addEventListener("click", () => $("#abao-file").click());
+    $("#abao-file").addEventListener("change", async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const fd = new FormData(); fd.append("file", f);
+      const res = await fetch("/api/upload", { method: "POST", body: fd }).then(r => r.json());
+      if (res.ok) await sendText("我上传了一张设备现场照片，请帮我核查质保与故障：", res);
+      e.target.value = "";
+    });
+
+    $("#btn-new-chat").addEventListener("click", async () => {
+      const c = await fetch("/api/c/conversations", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          customer_name: "星枢访客 #" + Math.floor(100 + Math.random() * 899),
+          customer_company: "星枢官方商城用户",
+          customer_role: "L2",
+          channel: "web",
+          topic: "星枢智控 · 智宝新咨询"
+        })
+      }).then(r => r.json());
+      convId = c.id;
+      localStorage.setItem("fde_c_conv_id", convId);
+      connectWS();
+      loadChat();
+    });
+
+    bindAskButtons();
+    loadStore();
+    connectWS();
+    loadChat();
+  </script>
+</body>
+</html>

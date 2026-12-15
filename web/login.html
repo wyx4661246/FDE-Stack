@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>坐席登录 · 星枢客服工作台 AETHER DESK</title>
+  <link rel="stylesheet" href="static/styles.css" />
+  <script src="static/base_prefix.js"></script>
+  <style>
+    body {
+      display: flex; align-items: center; justify-content: center;
+      background:
+        radial-gradient(900px 480px at 50% -10%, rgba(186, 214, 255, 0.45) 0%, rgba(235, 242, 252, 0) 68%),
+        linear-gradient(180deg, #e7f0ff 0%, #f4f8ff 100%);
+    }
+    .login-card {
+      width: 100%; max-width: 400px; background: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.95); border-radius: 22px;
+      padding: 30px; box-shadow: 0 24px 60px -18px rgba(22, 119, 255, 0.14), 0 1px 3px rgba(11, 21, 40, 0.04);
+    }
+  </style>
+</head>
+<body>
+  <div class="login-card">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:22px;">
+      <div class="rail-logo" style="margin:0;width:38px;height:38px;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2"><polygon points="12 2 15.2 8.8 22 12 15.2 15.2 12 22 8.8 15.2 2 12 8.8 8.8 12 2"/></svg>
+      </div>
+      <div>
+        <div style="font-size:16.5px;font-weight:700;color:var(--ink-1);">星枢客服工作台</div>
+        <div style="font-size:12px;color:var(--ink-3);">AETHER DESK · AI 客服与知识库协同系统</div>
+      </div>
+    </div>
+    <form id="login-form" style="display:flex;flex-direction:column;gap:13px;">
+      <div class="f-group"><label class="f-label">坐席账号</label><input class="f-input" id="u" value="admin" required /></div>
+      <div class="f-group"><label class="f-label">密码</label><input class="f-input" id="p" type="password" value="fde-desk-2026" required /></div>
+      <div id="err" style="font-size:12px;color:var(--rose);display:none;"></div>
+      <button type="submit" class="btn btn-primary" style="height:40px;font-size:13.5px;margin-top:4px;border-radius:10px;">登录坐席工作台</button>
+      <a href="./c" class="btn btn-ghost" style="height:36px;text-decoration:none;border-radius:10px;">返回星枢商城 →</a>
+    </form>
+  </div>
+  <script>
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/auth/login", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ username: document.getElementById("u").value, password: document.getElementById("p").value })
+      });
+      if (res.ok) location.href = "./";
+      else {
+        const el = document.getElementById("err");
+        el.textContent = "账号或密码错误（默认 admin / fde-desk-2026）";
+        el.style.display = "block";
+      }
+    });
+  </script>
+</body>
+</html>
