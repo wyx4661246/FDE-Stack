@@ -102,9 +102,17 @@ function switchView(v) {
   $$(".view-pane").forEach((p) => p.classList.toggle("active", p.id === `view-${v}`));
   if (v === "knowledge") loadKnowledge();
   if (v === "tickets") loadTickets();
-  if (v === "analytics") loadAnalytics();
-  if (v === "studio") loadStudio();
-  if (v === "settings") loadSettings();
+  if (v === "qa") loadQaDashboard();
+  if (v === "ivr") loadIvrOverview();
+  if (v === "analytics") {
+    loadRoiDashboard();
+    loadAnalytics();
+  }
+  if (v === "studio") loadStudio().then(() => renderFlowCanvas());
+  if (v === "settings") {
+    loadSettings();
+    loadGovernanceOverview();
+  }
 }
 
 /* =========================================================
@@ -351,6 +359,17 @@ function renderMessages(conv, scrollBottom) {
               rowType === "customer" ? avatarColor(conv.customer_name) : "#1677ff"
             };">${esc((m.sender_name || "?")[0])}</div>`;
 
+      const langTag =
+        m.lang && m.lang !== "zh"
+          ? `<span class="pill pill-cobalt mono" style="font-size:10px;padding:1px 6px;">🌐 ${esc(m.lang.toUpperCase())}</span>`
+          : "";
+      const bilingualHtml = m.translated_content
+        ? `<div class="bilingual-box">
+             <div class="bilingual-tag">🌐 ${m.sender_type === "agent" ? "坐席中文原文（已自动译为客户母语发送）" : "出海多语言实时中文对照"}</div>
+             <div>${md(m.translated_content)}</div>
+           </div>`
+        : "";
+
       return `
         <div class="msg-row ${rowType} ${extra}">
           ${avHtml}
@@ -358,9 +377,9 @@ function renderMessages(conv, scrollBottom) {
             ${
               rowType === "system"
                 ? ""
-                : `<div class="msg-meta"><strong>${esc(m.sender_name)}</strong><span class="mono">${timeStr}</span>${latencyMark}${readMark}${noteLock}</div>`
+                : `<div class="msg-meta"><strong>${esc(m.sender_name)}</strong><span class="mono">${timeStr}</span>${langTag}${latencyMark}${readMark}${noteLock}</div>`
             }
-            ${m.content ? `<div class="bubble">${md(m.content)}</div>` : ""}
+            ${m.content ? `<div class="bubble">${md(m.content)}${bilingualHtml}</div>` : ""}
             ${renderAttachment(m.attachment)}
             ${renderRichCard(m.rich_card)}
             ${m.trace && m.trace.agent_dag ? renderInlineDagPill(m.trace.agent_dag, `msg-${m.id}`) : ""}
@@ -384,9 +403,17 @@ function renderRightPanel(conv) {
   $("#det-crm-kv").innerHTML = `
     <span class="kv-k">企业名称</span><span class="kv-v">${esc(conv.customer_company)}</span>
     <span class="kv-k">联系电话</span><span class="kv-v mono">${esc(conv.customer_phone || "138****6210")}</span>
-    <span class="kv-k">来源渠道</span><span class="kv-v">${conv.channel === "wecom" ? "企业微信" : conv.channel === "wechat" ? "微信 H5" : "官网悬浮球"}</span>
+    <span class="kv-k">来源渠道</span><span class="kv-v">${conv.channel === "wecom" ? "企业微信" : conv.channel === "wechat" ? "微信 H5" : conv.channel === "ivr" ? "📞 IVR 语音来电" : "官网悬浮球"}</span>
+    <span class="kv-k">沟通语种</span><span class="kv-v mono">${(conv.lang || "zh") === "zh" ? "中文 (ZH)" : `🌐 ${(conv.lang || "en").toUpperCase()} 实时双语互译`}</span>
     <span class="kv-k">满意度</span><span class="kv-v mono">${conv.csat_score ? `★ ${conv.csat_score.toFixed(1)} / 5.0` : "待评价"}</span>
   `;
+  const chkTr = $("#chk-auto-translate");
+  const lblTr = $("#bilingual-send-lbl");
+  if (chkTr && lblTr) {
+    const isForeign = conv.lang && conv.lang !== "zh";
+    chkTr.checked = Boolean(isForeign);
+    lblTr.textContent = isForeign ? `🌐 自动译为 ${conv.lang.toUpperCase()} 发送` : "🌐 自动译为外语";
+  }
 
   $("#det-tags").innerHTML = (conv.tags || []).map((t) => `<span class="pill pill-neutral">#${esc(t)}</span>`).join("");
 
@@ -2187,6 +2214,7 @@ async function loadStudio() {
   const res = await api("/api/studio/policies");
   const p = res.policies || {};
   cachedStudioPolicies = p;
+  window.__studioPolicies = p;
   const g = p.guardrails || {};
   if ($("#st-cb-fail")) $("#st-cb-fail").value = g.cb_failure_threshold ?? 2;
   if ($("#st-cb-rec")) $("#st-cb-rec").value = g.cb_recovery_sec ?? 18;
@@ -2218,7 +2246,7 @@ async function loadStudio() {
     $("#studio-agents-grid").innerHTML = Object.entries(agents)
       .map(
         ([name, cfg]) => `
-        <div class="agent-node-card">
+        <div class="agent-node-card" data-agent-card="${esc(name)}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
               <strong class="mono" style="font-size:13px;color:var(--cobalt);">${esc(name)}</strong>
@@ -2355,12 +2383,20 @@ async function sendAgentMessage() {
   $("#pending-att-pill").style.display = "none";
   emitAgentTyping(false);
 
+  const autoTrans = Boolean($("#chk-auto-translate") && $("#chk-auto-translate").checked);
+  const targetLang = state.activeConv && state.activeConv.lang && state.activeConv.lang !== "zh" ? state.activeConv.lang : (autoTrans ? "en" : "zh");
   await api(`/api/conversations/${state.activeConvId}/agent-reply`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content, is_internal_note: state.composerMode === "note", attachment: att }),
+    body: JSON.stringify({
+      content,
+      is_internal_note: state.composerMode === "note",
+      attachment: att,
+      auto_translate: autoTrans,
+      target_lang: targetLang,
+    }),
   });
-  toast(state.composerMode === "note" ? "已添加团队内部备注（客户不可见）" : "已实时推送给 C 端客户");
+  toast(state.composerMode === "note" ? "已添加团队内部备注（客户不可见）" : autoTrans ? `已自动译为 ${targetLang.toUpperCase()} 并推送给海外客户` : "已实时推送给 C 端客户");
   await refreshActive(true, false);
 }
 
@@ -3009,6 +3045,728 @@ function bindEvents() {
   $("#btn-copy-embed").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText($("#embed-code-box").textContent); toast("嵌入代码已复制"); } catch { toast("请手动选中复制"); }
   });
+
+  // v7.0 Full-Stack Events (QA, IVR, ROI, Low-Code Flow Canvas, SaaS/Private Governance, Overseas Bilingual)
+  bindV7FullStackEvents();
+}
+
+/* =========================================================
+   v7.0 MODULE 1: AI FULL-COVERAGE QA & FINANCIAL REDLINE
+   ========================================================= */
+let qaCache = null;
+let selectedQaId = null;
+
+async function loadQaDashboard() {
+  const d = await api("/api/qa/overview");
+  qaCache = d;
+  renderQaDashboard(d);
+}
+
+function renderQaDashboard(d) {
+  if (!d) return;
+  $("#qa-kpis").innerHTML = `
+    <div class="kpi"><div class="kpi-l">全量 AI 质检覆盖率</div><div class="kpi-v mono" style="color:var(--cobalt);">${d.coverage_pct}%</div><div class="kpi-s">已质检 ${d.inspected_count} / ${d.total_conversations} 通（传统人工仅 3%）</div></div>
+    <div class="kpi"><div class="kpi-l">全量质检平均分</div><div class="kpi-v mono" style="color:var(--emerald);">${d.avg_score}</div><div class="kpi-s">合格率 ${d.pass_rate_pct}% · 五维加权评定</div></div>
+    <div class="kpi"><div class="kpi-l">一次解决率 (FCR)</div><div class="kpi-v mono">${d.fcr_rate_pct}%</div><div class="kpi-s">已同步计入 ROI 经营价值账本</div></div>
+    <div class="kpi"><div class="kpi-l">金融消保 / 合规红线告警</div><div class="kpi-v mono" style="color:${d.redline_count > 0 ? "var(--rose)" : "var(--emerald)"};">${d.redline_count}</div><div class="kpi-s">已启用 ${d.rules_active} 类红线规则实时扫描</div></div>
+  `;
+
+  $("#qa-dims").innerHTML = (d.dimension_summary || [])
+    .map((x) => {
+      const pct = Math.min(100, Math.round((x.avg / x.max) * 100));
+      return `<div class="qa-dim-card">
+        <div style="font-size:11.5px;color:var(--ink-3);font-weight:600;">${esc(x.label)}</div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:4px;">
+          <strong class="mono" style="font-size:18px;color:var(--ink-1);">${x.avg}</strong>
+          <span class="mono" style="font-size:11px;color:var(--ink-3);">/ ${x.max} 分</span>
+        </div>
+        <div class="qa-dim-bar-track"><div class="qa-dim-bar-fill" style="width:${pct}%;"></div></div>
+      </div>`;
+    })
+    .join("");
+
+  $("#qa-rules-strip").innerHTML = (d.rules || [])
+    .map(
+      (r) => `<span class="pill ${r.severity === "P0_REDLINE" ? "pill-rose" : "pill-amber"}" title="示例触发词：${esc((r.sample_keywords || []).join(" / "))}">
+        <strong>${esc(r.code)}</strong> ${esc(r.category)} (-${r.penalty}分)
+      </span>`
+    )
+    .join("");
+
+  $("#qa-list-count").textContent = `共 ${d.items.length} 条质检记录`;
+  const revLabels = {
+    auto_audited: '<span class="pill pill-neutral">AI 已初审</span>',
+    pending_review: '<span class="pill pill-rose">待主管复核</span>',
+    confirmed_pass: '<span class="pill pill-emerald">复核通过</span>',
+    remediation_assigned: '<span class="pill pill-amber">已下发整改</span>',
+    appealed: '<span class="pill pill-cobalt">复议申诉中</span>',
+  };
+
+  if (!selectedQaId && d.items.length) selectedQaId = d.items[0].id;
+  $("#qa-tbody").innerHTML = d.items
+    .map((it) => {
+      const active = it.id === selectedQaId;
+      const scoreCol = it.redline_triggered ? "var(--rose)" : it.total_score >= 90 ? "var(--emerald)" : "var(--cobalt)";
+      return `<tr class="${active ? "qa-row-active" : ""}" style="cursor:pointer;" data-qa-pick="${esc(it.id)}">
+        <td>
+          <div style="font-weight:700;color:var(--ink-1);">${esc(it.customer_name)}</div>
+          <div style="font-size:11px;color:var(--ink-3);">${esc(it.id)} · ${esc(it.customer_company)}</div>
+        </td>
+        <td><span style="font-size:12px;">${esc(it.assignee_name)}</span></td>
+        <td>
+          <span class="mono" style="font-weight:800;font-size:14px;color:${scoreCol};">${it.total_score}</span>
+          <span class="pill ${it.redline_triggered ? "pill-rose" : "pill-cobalt"}" style="margin-left:4px;">${esc(it.grade)}</span>
+        </td>
+        <td>${it.fcr_resolved ? '<span style="color:var(--emerald);font-weight:700;">✓ 一次解决</span>' : '<span style="color:var(--amber);font-weight:700;">转人工跟进</span>'}</td>
+        <td>${revLabels[it.review_status] || esc(it.review_status)}</td>
+      </tr>`;
+    })
+    .join("");
+
+  $$("[data-qa-pick]").forEach((tr) =>
+    tr.addEventListener("click", () => {
+      selectedQaId = tr.dataset.qaPick;
+      renderQaDashboard(qaCache);
+    })
+  );
+
+  const cur = d.items.find((x) => x.id === selectedQaId) || d.items[0];
+  if (cur) renderQaDetail(cur);
+}
+
+function renderQaDetail(item) {
+  $("#qa-det-grade").className = `pill ${item.redline_triggered ? "pill-rose" : "pill-emerald"}`;
+  $("#qa-det-grade").textContent = `${item.total_score} 分 · ${item.grade}`;
+
+  const dimRows = Object.values(item.dimensions || {})
+    .map(
+      (dm) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:12px;">
+        <span style="color:#475569;font-weight:600;">${esc(dm.label)}</span>
+        <span class="mono" style="font-weight:800;color:${dm.score < dm.max * 0.6 ? "var(--rose)" : "#0f172a"};">${dm.score} / ${dm.max}</span>
+      </div>`
+    )
+    .join("");
+
+  const violHtml = (item.violations || []).length
+    ? item.violations
+        .map((v) => {
+          const highlighted = esc(v.excerpt).replaceAll(
+            esc(v.matched_keyword),
+            `<mark style="background:#ffe4e6;color:#be123c;font-weight:800;padding:0 3px;border-radius:3px;">${esc(v.matched_keyword)}</mark>`
+          );
+          return `<div class="qa-viol-card ${v.severity === "P0_REDLINE" ? "" : "warn"}">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <strong style="color:${v.severity === "P0_REDLINE" ? "#be123c" : "#b45309"};">[${esc(v.rule_code)}] ${esc(v.category)}</strong>
+              <span class="mono" style="font-weight:800;color:#be123c;">-${v.penalty} 分</span>
+            </div>
+            <div style="color:#0f172a;background:#ffffff;padding:6px 8px;border-radius:6px;border:1px solid #f1f5f9;margin:4px 0;">
+              <strong>${esc(v.sender)}：</strong>「${highlighted}」
+            </div>
+            <div style="font-size:11.5px;color:#475569;">整改建议：${esc(v.advice)}</div>
+          </div>`;
+        })
+        .join("")
+    : `<div style="padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;color:#047857;font-size:12px;font-weight:600;">✓ 全程未检出金融消保违禁承诺、私下导流或数据越权红线，符合商业级服务规范。</div>`;
+
+  $("#qa-detail-body").innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:11px;">
+      <div style="background:#f8fbff;border:1px solid #dce6f5;border-radius:10px;padding:10px 12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <strong style="color:#0f172a;">AI 质检评语</strong>
+          <button class="btn btn-ghost btn-xs" id="btn-qa-llm-one">🧠 DeepSeek 深度复评</button>
+        </div>
+        <div style="color:#334155;font-size:12.5px;">${esc(item.ai_summary)}</div>
+      </div>
+
+      <div>
+        <strong style="font-size:12px;color:#0f172a;display:block;margin-bottom:6px;">违规片段高亮证据（${(item.violations || []).length} 项）</strong>
+        <div style="display:flex;flex-direction:column;gap:8px;">${violHtml}</div>
+      </div>
+
+      <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;">
+        <strong style="font-size:12px;color:#0f172a;display:block;margin-bottom:4px;">五维质检明细得分</strong>
+        ${dimRows}
+      </div>
+
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
+        <strong style="font-size:12px;color:#0f172a;">质检主管复核与申诉闭环${item.reviewer_name ? `（最近复核：${esc(item.reviewer_name)}）` : ""}</strong>
+        <input class="f-input" id="qa-rev-cmt" value="${esc(item.review_comment || "")}" placeholder="填写复核批注或扣分整改意见..." />
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-xs" data-qa-rev="confirmed_pass">✓ 复核通过</button>
+          <button class="btn btn-amber btn-xs" data-qa-rev="remediation_assigned">⚠ 扣分并下发整改</button>
+          <button class="btn btn-ghost btn-xs" data-qa-rev="appealed">↩ 发起复议申诉</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  if ($("#btn-qa-llm-one")) {
+    $("#btn-qa-llm-one").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      e.currentTarget.textContent = "DeepSeek 复评中...";
+      const r = await api(`/api/qa/inspect/${item.conversation_id}?use_llm=true`, { method: "POST" });
+      qaCache = r.overview;
+      renderQaDashboard(qaCache);
+      toast("DeepSeek 深度质检复评已完成并落盘");
+    });
+  }
+  $$("[data-qa-rev]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const cmt = $("#qa-rev-cmt").value.trim() || "主管已核实确认";
+      const r = await api(`/api/qa/${item.id}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ review_status: btn.dataset.qaRev, reviewer_name: "王工 · 质检主管", review_comment: cmt }),
+      });
+      qaCache = r.overview;
+      renderQaDashboard(qaCache);
+      toast("质检复核状态已更新并写入审计日志");
+    })
+  );
+}
+
+/* =========================================================
+   v7.0 MODULE 2: VISUAL IVR VOICE ROUTER & ACD RULES
+   ========================================================= */
+let activeIvrCallId = null;
+let ivrVisitedNodes = new Set();
+
+async function loadIvrOverview() {
+  const d = await api("/api/ivr/overview");
+  renderIvrOverview(d);
+}
+
+function renderIvrOverview(d, activeNodeId = "") {
+  const st = d.stats || {};
+  $("#ivr-kpis").innerHTML = `
+    <div class="kpi"><div class="kpi-l">生效 ACD 路由规则</div><div class="kpi-v mono" style="color:var(--cobalt);">${st.active_rules || 0} / ${(d.rules || []).length}</div><div class="kpi-s">支持优先级排序与热启停</div></div>
+    <div class="kpi"><div class="kpi-l">累计智能路由分流</div><div class="kpi-v mono">${st.total_routed_hits || 0}</div><div class="kpi-s">涵盖 IVR / 商城 / 企微全渠道</div></div>
+    <div class="kpi"><div class="kpi-l">AI 语音自助闭环率</div><div class="kpi-v mono" style="color:var(--emerald);">${st.ai_self_service_rate || 68.4}%</div><div class="kpi-s">报价与物流直说直答 + 挂机短信</div></div>
+    <div class="kpi"><div class="kpi-l">平均等待 / 溢出挽回</div><div class="kpi-v mono">${st.avg_wait_seconds || 9.6}s</div><div class="kpi-s">30s 溢出回呼已挽回 ${st.overflow_saved_calls || 11} 通来电</div></div>
+  `;
+
+  $("#ivr-flow-nodes").innerHTML = (d.flow_nodes || [])
+    .map((nd, idx) => {
+      const isAct = nd.id === activeNodeId;
+      const isVis = ivrVisitedNodes.has(nd.id);
+      return `<div class="ivr-node ${isAct ? "active" : isVis ? "visited" : ""}">
+        <div class="ivr-node-step">NODE 0${idx + 1} · ${esc(nd.kind)}</div>
+        <div class="ivr-node-title">${esc(nd.label)}</div>
+        <div class="ivr-node-desc">${esc(nd.desc)}</div>
+      </div>`;
+    })
+    .join("");
+
+  $("#ivr-rules-tbody").innerHTML = (d.rules || [])
+    .map(
+      (r) => `<tr>
+        <td><span class="pill pill-cobalt mono">P${r.priority}</span> <span class="mono" style="font-size:11px;color:var(--ink-3);">${esc(r.id)}</span></td>
+        <td>
+          <div style="font-weight:700;color:var(--ink-1);">${esc(r.name)}</div>
+          <div style="font-size:11.5px;color:var(--ink-3);">${esc(r.condition_expr)}</div>
+        </td>
+        <td>
+          <div style="font-weight:700;font-size:12px;">${esc(r.target_group)}</div>
+          <div style="font-size:11.5px;color:var(--cobalt);">${esc(r.target_agent)}</div>
+        </td>
+        <td>
+          <div class="mono" style="font-size:11.5px;font-weight:700;">SLA ≤ ${r.sla_seconds}s</div>
+          <div style="font-size:11px;color:var(--ink-3);">${esc(r.overflow_action)}</div>
+        </td>
+        <td class="mono" style="font-weight:700;">${r.hit_count}</td>
+        <td>
+          <button class="btn ${r.enabled ? "btn-primary" : "btn-ghost"} btn-xs" data-toggle-rule="${esc(r.id)}" data-cur="${r.enabled ? 1 : 0}">
+            ${r.enabled ? "已启用" : "已停用"}
+          </button>
+        </td>
+      </tr>`
+    )
+    .join("");
+
+  $$("[data-toggle-rule]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const nextEn = btn.dataset.cur !== "1";
+      const r = await api(`/api/ivr/rules/${btn.dataset.toggleRule}/toggle`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: nextEn }),
+      });
+      renderIvrOverview(r.overview, activeNodeId);
+      toast(`路由规则 ${btn.dataset.toggleRule} 已${nextEn ? "启用" : "停用"}`);
+    })
+  );
+}
+
+function renderIvrCallState(call, overview) {
+  activeIvrCallId = call.call_id;
+  ivrVisitedNodes.add(call.current_node);
+  $("#ivr-call-id-pill").textContent = `通话中 · ${call.call_id}`;
+  $("#ivr-active-node-pill").textContent = `当前节点：${call.current_node} · ${call.matched_rule || "等待按键/语音"}`;
+  $("#ivr-prompt-box").textContent = call.prompt || "";
+  $("#btn-ivr-transfer").style.display = "inline-flex";
+  $("#ivr-route-meta").textContent = call.sms_sent ? "✓ 挂机短信卡片已下发" : call.target_agent || "路由就绪";
+  $("#ivr-trace-list").innerHTML = (call.trace || [])
+    .map(
+      (t) => `<div style="background:#f8fbff;border:1px solid #dce6f5;border-left:3px solid #1d4ed8;border-radius:9px;padding:8px 10px;font-size:12px;">
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:#475569;margin-bottom:2px;">
+          <strong style="color:#1d4ed8;">#${t.step} ${esc(t.actor)}</strong>
+          <span class="mono">${esc((t.at || "").slice(11, 19))}</span>
+        </div>
+        <div style="color:#0f172a;line-height:1.5;">${esc(t.text)}</div>
+      </div>`
+    )
+    .join("");
+  if (overview) renderIvrOverview(overview, call.current_node);
+}
+
+/* =========================================================
+   v7.0 MODULE 3: EXECUTIVE ROI & BUSINESS VALUE DASHBOARD
+   ========================================================= */
+let roiDebounce = null;
+
+async function loadRoiDashboard() {
+  const vol = Number($("#roi-in-vol")?.value || 3000);
+  const sal = Number($("#roi-in-sal")?.value || 11500);
+  const aiPct = Number($("#roi-in-ai")?.value || 72);
+  const aov = Number($("#roi-in-aov")?.value || 18500);
+  const conv = Number($("#roi-in-conv")?.value || 1.8);
+
+  if ($("#roi-v-vol")) $("#roi-v-vol").textContent = `${vol.toLocaleString()} 通`;
+  if ($("#roi-v-sal")) $("#roi-v-sal").textContent = `¥${sal.toLocaleString()} / 月`;
+  if ($("#roi-v-ai")) $("#roi-v-ai").textContent = `${aiPct}%`;
+  if ($("#roi-v-aov")) $("#roi-v-aov").textContent = `¥${aov.toLocaleString()}`;
+  if ($("#roi-v-conv")) $("#roi-v-conv").textContent = `${conv}%`;
+
+  const qs = new URLSearchParams({
+    daily_volume: vol,
+    agent_monthly_cost: sal,
+    ai_containment_pct: aiPct,
+    avg_order_value: aov,
+    save_conversion_pct: conv,
+  });
+  const d = await api(`/api/roi/overview?${qs.toString()}`);
+  const lm = d.live_metrics || {};
+  const fv = d.financial_value || {};
+
+  $("#roi-live-kpis").innerHTML = `
+    <div class="kpi"><div class="kpi-l">实测一次解决率 (FCR)</div><div class="kpi-v mono" style="color:var(--cobalt);">${lm.fcr_rate_pct}%</div><div class="kpi-s">基于真实会话 ${lm.total_conversations} 通 · 质检合格 ${lm.qa_pass_rate_pct}%</div></div>
+    <div class="kpi"><div class="kpi-l">AI 独立解决 / 转人工率</div><div class="kpi-v mono" style="color:var(--emerald);">${lm.ai_self_service_pct}% <span style="font-size:13px;color:var(--ink-3);">/ ${lm.transfer_rate_pct}%</span></div><div class="kpi-s">平均响应 ${lm.avg_ai_latency_ms}ms · 精准转人工不硬撑</div></div>
+    <div class="kpi"><div class="kpi-l">单通服务成本大幅下降</div><div class="kpi-v mono" style="color:var(--cobalt);">¥${fv.blended_unit_cost}</div><div class="kpi-s">纯人工 ¥${fv.human_unit_cost}/通 → AI 仅 ¥${fv.ai_unit_cost}/通</div></div>
+    <div class="kpi"><div class="kpi-l">AHT 均时降幅 &amp; CSAT</div><div class="kpi-v mono" style="color:var(--emerald);">-${lm.aht_reduction_pct}%</div><div class="kpi-s">处理时长 ${lm.aht_before_sec}s → ${lm.aht_after_sec}s · 满意度 ★${lm.avg_csat}</div></div>
+  `;
+
+  $("#roi-payback-pill").textContent = `预计回本周期：${fv.payback_days} 天 · 年度综合价值 ¥${fv.total_annual_value_wan} 万`;
+
+  $("#roi-financial-cards").innerHTML = `
+    <div class="roi-hero-card emerald">
+      <div style="font-size:12px;color:#047857;font-weight:700;">年化直接节省人力成本</div>
+      <div class="roi-hero-num mono" style="color:#047857;">¥${fv.annual_savings_wan} 万/年</div>
+      <div style="font-size:11.5px;color:#475569;margin-top:3px;">综合降本比例 <strong>${fv.cost_reduction_pct}%</strong></div>
+    </div>
+    <div class="roi-hero-card">
+      <div style="font-size:12px;color:#1d4ed8;font-weight:700;">释放全职坐席编制</div>
+      <div class="roi-hero-num mono" style="color:#1d4ed8;">${fv.saved_headcount} 人</div>
+      <div style="font-size:11.5px;color:#475569;margin-top:3px;">原需 ${fv.baseline_agents_needed} 人 → 仅需 ${fv.ai_agents_needed} 人</div>
+    </div>
+    <div class="roi-hero-card">
+      <div style="font-size:12px;color:#1d4ed8;font-weight:700;">商机秒级响应增收贡献</div>
+      <div class="roi-hero-num mono">+¥${fv.revenue_uplift_wan} 万/年</div>
+      <div style="font-size:11.5px;color:#475569;margin-top:3px;">按售前 8% 询盘 × 毛利贡献测算</div>
+    </div>
+    <div class="roi-hero-card emerald">
+      <div style="font-size:12px;color:#047857;font-weight:700;">年度净经营价值总计</div>
+      <div class="roi-hero-num mono" style="color:#047857;">¥${fv.total_annual_value_wan} 万</div>
+      <div style="font-size:11.5px;color:#475569;margin-top:3px;">投资回本仅需 <strong>${fv.payback_days} 天</strong></div>
+    </div>
+  `;
+
+  const maxCost = Math.max(1, fv.baseline_annual_cost_wan);
+  const fdePct = Math.max(6, Math.round((fv.new_annual_cost_wan / maxCost) * 100));
+  const legacyPct = Math.min(95, Math.max(fdePct + 18, Math.round(((fv.new_annual_cost_wan + 52) / maxCost) * 100)));
+  $("#roi-cost-bars").innerHTML = `
+    <div style="font-size:12px;font-weight:800;color:#0f172a;margin-bottom:2px;">年度客服运营总支出对比（万元 / 年）</div>
+    <div class="roi-bar-row"><span>纯人工坐席基线</span><div class="roi-bar-track"><div class="roi-bar-fill" style="width:100%;background:#94a3b8;"></div></div><strong class="mono" style="text-align:right;">¥${fv.baseline_annual_cost_wan} 万</strong></div>
+    <div class="roi-bar-row"><span>传统联络中心外采</span><div class="roi-bar-track"><div class="roi-bar-fill" style="width:${legacyPct}%;background:#60a5fa;"></div></div><strong class="mono" style="text-align:right;">¥${(fv.new_annual_cost_wan + 52).toFixed(1)} 万</strong></div>
+    <div class="roi-bar-row"><strong style="color:#1d4ed8;">FDE-Stack AI 方案</strong><div class="roi-bar-track"><div class="roi-bar-fill" style="width:${fdePct}%;background:#1d4ed8;"></div></div><strong class="mono" style="text-align:right;color:#1d4ed8;">¥${fv.new_annual_cost_wan} 万</strong></div>
+  `;
+
+  $("#roi-bench-tbody").innerHTML = (d.benchmarks || [])
+    .map(
+      (b) => `<tr style="${b.highlight ? "background:#eff6ff;font-weight:700;" : ""}">
+        <td style="color:${b.highlight ? "#1d4ed8" : "#0f172a"};">${esc(b.vendor)}</td>
+        <td class="mono">${esc(b.unit_cost)}</td>
+        <td class="mono">${esc(b.first_year_cost)}</td>
+        <td class="mono" style="color:${b.highlight ? "#047857" : "inherit"};">${esc(b.fcr)}</td>
+        <td>${esc(b.qa_coverage)}</td>
+        <td>${esc(b.deployment)}</td>
+      </tr>`
+    )
+    .join("");
+}
+
+/* =========================================================
+   v7.0 MODULE 4: LOW-CODE AGENT FLOW CANVAS + SANDBOX
+   ========================================================= */
+function renderFlowCanvas(traceNodes = []) {
+  const box = $("#flow-canvas-nodes");
+  if (!box) return;
+  const traceMap = {};
+  (traceNodes || []).forEach((t) => (traceMap[t.id] = t));
+  const polAgents = (window.__studioPolicies && window.__studioPolicies.agents) || {};
+
+  const mkNode = (id, title, sub) => {
+    const tr = traceMap[id];
+    const ag = polAgents[id];
+    const disabled = ag && ag.enabled === false;
+    const cls = disabled
+      ? "disabled"
+      : tr
+      ? tr.status === "BLOCKED"
+        ? "blocked"
+        : tr.status === "PASS" || tr.status === "DONE"
+        ? "pass"
+        : tr.status === "HIT" || tr.status === "ESCALATED"
+        ? "hit"
+        : ""
+      : "";
+    const badge = tr
+      ? `<span class="pill ${tr.status === "BLOCKED" ? "pill-rose" : tr.status === "SKIP" ? "pill-neutral" : "pill-cobalt"} mono" style="font-size:10px;padding:1px 6px;">${esc(tr.status)} ${tr.ms ? tr.ms + "ms" : ""}</span>`
+      : `<span class="pill ${disabled ? "pill-neutral" : "pill-emerald"}" style="font-size:10px;padding:1px 6px;">${disabled ? "已停用" : "在线"}</span>`;
+    return `<div class="flow-node-box ${cls}" data-flow-focus="${esc(id)}">
+      <div class="flow-node-meta"><span class="flow-node-name">${esc(title)}</span>${badge}</div>
+      <div class="flow-node-sub">${esc(tr ? tr.summary : sub)}</div>
+    </div>`;
+  };
+
+  box.innerHTML = `
+    ${mkNode("intake", "1. 多语言接入", "自动检测 ZH/EN/JA/ES 并译码")}
+    <div class="flow-arrow">→</div>
+    ${mkNode("guardrail", "2. 权限与 PII 护栏", "RBAC 403 / 跨租户 / 隐私脱敏")}
+    <div class="flow-arrow">→</div>
+    ${mkNode("SupervisorRouterAgent", "3. Supervisor 规划", "意图拆解与并行 DAG 调度")}
+    <div class="flow-arrow">⇉</div>
+    <div class="flow-col-stack">
+      ${mkNode("GraphDiagAgent", "4A. GraphRAG 多跳", "369 实体 · 1053 边故障溯源")}
+      ${mkNode("ErpOrderToolAgent", "4B. ERP 订单风控", "物流/质保/二次确认签发")}
+      ${mkNode("ManualSpecAgent", "4C. 6,314 切片核价", "PG GIN 倒排 + 阶梯报价表")}
+    </div>
+    <div class="flow-arrow">→</div>
+    ${mkNode("CriticGroundingAgent", "5. Critic 幻觉终审", "数值/SKU/消保合规交叉核验")}
+    <div class="flow-arrow">→</div>
+    ${mkNode("handoff", "6. 人机分工路由", "AI 直答 / 确认卡 / ACD 转人工")}
+  `;
+
+  $$("[data-flow-focus]", box).forEach((el) =>
+    el.addEventListener("click", () => {
+      const target = document.querySelector(`[data-agent-card="${el.dataset.flowFocus}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.style.boxShadow = "0 0 0 3px rgba(29,78,216,0.28)";
+        setTimeout(() => (target.style.boxShadow = ""), 1400);
+      } else {
+        toast(`节点 [${el.dataset.flowFocus}] 参数位于下方护栏与路由面板`);
+      }
+    })
+  );
+}
+
+async function runFlowSandboxTest() {
+  const q = $("#flow-test-inp").value.trim();
+  const role = $("#flow-test-role").value || "L2";
+  if (!q) return;
+  const btn = $("#btn-flow-test");
+  btn.disabled = true;
+  btn.textContent = "试跑执行中...";
+  try {
+    const r = await api("/api/studio/test-flow", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: q, role_level: role }),
+    });
+    renderFlowCanvas(r.nodes_trace || []);
+    $("#flow-run-badge").textContent = `真机试跑完成 · ${r.total_ms}ms${r.parallel_saved_ms ? `（并行省 ${r.parallel_saved_ms}ms）` : ""}`;
+    const out = $("#flow-test-result");
+    out.style.display = "block";
+    out.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+        <strong style="color:${r.blocked_acl ? "var(--rose)" : "var(--cobalt)"};">试跑输出（${esc(r.engine)}）</strong>
+        <span class="pill ${r.blocked_acl ? "pill-rose" : r.escalated_human ? "pill-amber" : "pill-emerald"} mono">
+          ${r.blocked_acl ? "403 安全拦截" : r.escalated_human ? "人机边界触发转人工" : "AI 自主闭环通过"} · ${r.total_ms}ms
+        </span>
+      </div>
+      <div style="color:#0f172a;white-space:pre-line;">${md(r.answer)}</div>
+    `;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "▶ 画布真机试跑";
+  }
+}
+
+/* =========================================================
+   v7.0 MODULE 5: SAAS MULTI-TENANT / PRIVATE GOVERNANCE
+   ========================================================= */
+async function loadGovernanceOverview() {
+  const d = await api("/api/governance/overview");
+  renderGovernanceOverview(d);
+}
+
+function renderGovernanceOverview(d) {
+  const isPriv = d.active_mode === "private_onprem";
+  $("#gov-active-mode-pill").textContent = isPriv ? "当前形态：🏛️ 私有化内网零出境" : "当前形态：☁️ SaaS 多租户隔离";
+  $("#mode-card-saas").classList.toggle("active", !isPriv);
+  $("#mode-card-private").classList.toggle("active", isPriv);
+  $("#gov-private-bar").style.display = isPriv ? "block" : "none";
+  if ($("#gov-priv-endpoint")) $("#gov-priv-endpoint").value = (d.private_config && d.private_config.llm_endpoint) || "";
+  if ($("#gov-priv-kms")) $("#gov-priv-kms").value = (d.private_config && d.private_config.kms_key_id) || "";
+
+  $("#gov-tenants-tbody").innerHTML = (d.tenants || [])
+    .map(
+      (t) => `<tr>
+        <td><div style="font-weight:700;color:#0f172a;">${esc(t.name)}</div><div style="font-size:11px;color:#64748b;">${esc(t.industry)}</div></td>
+        <td>
+          <span class="pill ${t.deploy_mode === "private_onprem" ? "pill-emerald" : "pill-cobalt"}">${t.deploy_mode === "private_onprem" ? "私有化" : "SaaS"}</span>
+          <span class="pill pill-neutral mono" style="margin-left:3px;">${esc((t.default_lang || "zh").toUpperCase())}</span>
+        </td>
+        <td class="mono" style="font-weight:700;">${t.qps_quota} QPS</td>
+        <td style="font-size:11.5px;color:#334155;">${esc(t.compliance_pack)}</td>
+      </tr>`
+    )
+    .join("");
+
+  $("#gov-compare-tbody").innerHTML = (d.comparison || [])
+    .map(
+      (c) => `<tr>
+        <td style="font-weight:700;color:#0f172a;white-space:nowrap;">${esc(c.dim)}</td>
+        <td style="font-size:11.5px;color:#334155;">${esc(c.saas)}</td>
+        <td style="font-size:11.5px;color:#047857;font-weight:600;">${esc(c.private)}</td>
+      </tr>`
+    )
+    .join("");
+}
+
+function bindV7FullStackEvents() {
+  // QA
+  if ($("#btn-qa-scan-all")) {
+    $("#btn-qa-scan-all").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      const r = await api("/api/qa/scan-all", { method: "POST" });
+      qaCache = r.overview;
+      renderQaDashboard(qaCache);
+      e.currentTarget.disabled = false;
+      toast(`全量 AI 质检扫描完成：共扫描 ${r.scan.inspected_count} 通会话，红线告警 ${r.scan.redline_count} 条`);
+    });
+  }
+  if ($("#btn-qa-seed-fin")) {
+    $("#btn-qa-seed-fin").addEventListener("click", async () => {
+      const r = await api("/api/qa/seed-fin-demo", { method: "POST" });
+      qaCache = r.overview;
+      selectedQaId = r.inspection.id;
+      renderQaDashboard(qaCache);
+      toast("已注入金融消保红线演练案例（保本承诺 + 12378 预警），已自动标红置顶！");
+    });
+  }
+
+  // IVR
+  if ($("#btn-ivr-refresh")) $("#btn-ivr-refresh").addEventListener("click", loadIvrOverview);
+  if ($("#btn-ivr-start")) {
+    $("#btn-ivr-start").addEventListener("click", async () => {
+      const [tier, lang, name, company] = ($("#ivr-persona-sel").value || "vip|zh|陈志明|宏达机电").split("|");
+      ivrVisitedNodes = new Set(["welcome"]);
+      const r = await api("/api/ivr/calls/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caller_name: name, caller_company: company, caller_tier: tier, lang }),
+      });
+      renderIvrCallState(r.call, r.overview);
+      toast(`模拟来电 ${r.call.call_id} 已接通`);
+    });
+  }
+  $$("[data-dtmf]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      if (!activeIvrCallId) return toast("请先点击「📞 发起模拟来电」");
+      const r = await api(`/api/ivr/calls/${activeIvrCallId}/step`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dtmf: btn.dataset.dtmf }),
+      });
+      renderIvrCallState(r.call, r.overview);
+    })
+  );
+  if ($("#btn-ivr-voice-e08")) {
+    $("#btn-ivr-voice-e08").addEventListener("click", async () => {
+      if (!activeIvrCallId) return toast("请先点击「📞 发起模拟来电」");
+      const r = await api(`/api/ivr/calls/${activeIvrCallId}/step`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ spoken_text: "我的 INV-75K-PRO 报 E08 散热器过温停机了，跳过菜单帮我查备件并转林工！" }),
+      });
+      renderIvrCallState(r.call, r.overview);
+    });
+  }
+  if ($("#btn-ivr-speak")) {
+    $("#btn-ivr-speak").addEventListener("click", async () => {
+      if (!activeIvrCallId) return toast("请先点击「📞 发起模拟来电」");
+      const txt = $("#ivr-spoken-inp").value.trim();
+      if (!txt) return;
+      $("#ivr-spoken-inp").value = "";
+      const r = await api(`/api/ivr/calls/${activeIvrCallId}/step`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ spoken_text: txt }),
+      });
+      renderIvrCallState(r.call, r.overview);
+    });
+  }
+  if ($("#btn-ivr-transfer")) {
+    $("#btn-ivr-transfer").addEventListener("click", async () => {
+      if (!activeIvrCallId) return;
+      const r = await api(`/api/ivr/calls/${activeIvrCallId}/transfer-inbox`, { method: "POST" });
+      if (r.transfer && r.transfer.ok) {
+        toast(`已无缝弹屏至 B 端收件箱（会话 ${r.transfer.conversation_id}）`);
+        switchView("inbox");
+        state.folder = "all_open";
+        state.channel = "all";
+        await loadConversations(false);
+        await selectConversation(r.transfer.conversation_id);
+      }
+    });
+  }
+  if ($("#btn-ivr-new-rule")) $("#btn-ivr-new-rule").addEventListener("click", () => ($("#ivr-rule-form-box").style.display = "block"));
+  if ($("#btn-ivr-rule-cancel")) $("#btn-ivr-rule-cancel").addEventListener("click", () => ($("#ivr-rule-form-box").style.display = "none"));
+  if ($("#btn-ivr-rule-save")) {
+    $("#btn-ivr-rule-save").addEventListener("click", async () => {
+      const name = $("#rf-name").value.trim();
+      if (!name) return toast("请填写规则名称");
+      const [tg, ta] = ($("#rf-target").value.trim() || "华东大客户技术组 / 林工").split("/");
+      const r = await api("/api/ivr/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          priority: Number($("#rf-prio").value || 85),
+          channel: $("#rf-chan").value || "all",
+          condition_expr: $("#rf-cond").value.trim() || "命中关键字路由",
+          target_group: (tg || "专属技能组").trim(),
+          target_agent: (ta || "林工").trim(),
+          overflow_action: $("#rf-over").value.trim(),
+        }),
+      });
+      $("#ivr-rule-form-box").style.display = "none";
+      $("#rf-name").value = "";
+      renderIvrOverview(r.overview);
+      toast("新智能路由规则已写入 PostgreSQL 并生效");
+    });
+  }
+
+  // Analytics ROI / SRE Sub-tabs & ROI Sliders
+  $$("[data-an-tab]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const t = btn.dataset.anTab;
+      $$("[data-an-tab]").forEach((x) => x.classList.toggle("active", x === btn));
+      $("#an-pane-roi").style.display = t === "roi" ? "block" : "none";
+      $("#an-pane-sre").style.display = t === "sre" ? "block" : "none";
+      if (t === "roi") loadRoiDashboard();
+      if (t === "sre") loadAnalytics();
+    })
+  );
+  ["#roi-in-vol", "#roi-in-sal", "#roi-in-ai", "#roi-in-aov", "#roi-in-conv"].forEach((sel) => {
+    const el = $(sel);
+    if (el) {
+      el.addEventListener("input", () => {
+        clearTimeout(roiDebounce);
+        roiDebounce = setTimeout(loadRoiDashboard, 120);
+      });
+    }
+  });
+
+  // Low-Code Agent Flow Canvas
+  if ($("#btn-flow-test")) $("#btn-flow-test").addEventListener("click", runFlowSandboxTest);
+  $$("[data-flow-preset]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      $("#flow-test-inp").value = btn.dataset.flowPreset;
+      $("#flow-test-role").value = btn.dataset.flowRole || "L2";
+      runFlowSandboxTest();
+    })
+  );
+
+  // Governance Dual-Mode Switcher & Tenant Creation
+  $$("[data-gov-mode]").forEach((card) =>
+    card.addEventListener("click", async () => {
+      const m = card.dataset.govMode;
+      const d = await api("/api/governance/mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: m, llm_endpoint: $("#gov-priv-endpoint")?.value || "", zero_egress: true }),
+      });
+      renderGovernanceOverview(d);
+      toast(`已切换至 ${m === "private_onprem" ? "私有化内网零出境模式" : "SaaS 多租户隔离模式"}`);
+    })
+  );
+  if ($("#btn-gov-save-priv")) {
+    $("#btn-gov-save-priv").addEventListener("click", async () => {
+      const d = await api("/api/governance/mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "private_onprem", llm_endpoint: $("#gov-priv-endpoint").value.trim(), zero_egress: true }),
+      });
+      renderGovernanceOverview(d);
+      toast("私有化内网推理端点与 KMS 零出境策略已保存");
+    });
+  }
+  if ($("#btn-toggle-new-tenant")) {
+    $("#btn-toggle-new-tenant").addEventListener("click", () => {
+      const f = $("#new-tenant-form");
+      f.style.display = f.style.display === "none" ? "block" : "none";
+    });
+  }
+  if ($("#btn-create-tenant")) {
+    $("#btn-create-tenant").addEventListener("click", async () => {
+      const name = $("#nt-name").value.trim();
+      if (!name) return toast("请输入企业名称");
+      const r = await api("/api/governance/tenants", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          industry: $("#nt-ind").value.trim() || "高端制造 / 金融",
+          deploy_mode: $("#nt-mode").value,
+          default_lang: $("#nt-lang").value,
+        }),
+      });
+      $("#new-tenant-form").style.display = "none";
+      $("#nt-name").value = "";
+      renderGovernanceOverview(r.overview);
+      toast(`已成功开通隔离租户：${name}`);
+    });
+  }
+
+  // Overseas Bilingual Customer Simulator in Inbox
+  if ($("#btn-sim-overseas")) {
+    $("#btn-sim-overseas").addEventListener("click", async () => {
+      const c = await api("/api/c/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customer_name: "Michael Weber · CTO",
+          customer_company: "Aether Global EU GmbH",
+          customer_role: "L2",
+          channel: "web",
+          order_ref: "ORD-2026-08914",
+          topic: "【出海多语言 EN↔ZH】INV-75K-PRO Pricing & E08 Overheat Support",
+        }),
+      });
+      await api(`/api/c/conversations/${c.id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: "Hello! Our INV-75K-PRO inverter under order ORD-2026-08914 just triggered an E08 heatsink overheat alarm. Which original spare part do we need, how much is it, and is it free under warranty?",
+        }),
+      });
+      toast("已接入海外英文客户咨询，实时中英双语互译已开启！");
+      await loadConversations(false);
+      await selectConversation(c.id);
+    });
+  }
 }
 
 // Live 1-second SLA ticker for realism

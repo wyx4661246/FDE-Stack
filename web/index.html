@@ -28,7 +28,15 @@
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h8"/></svg>
       </button>
 
-      <button class="rail-item" data-view="analytics" title="SRE 可观测指挥舱、真并发压测与 Evals 门禁">
+      <button class="rail-item" data-view="qa" title="AI 全量智能质检与金融消保红线中心">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+      </button>
+
+      <button class="rail-item" data-view="ivr" title="可视化 IVR 智能语音导航与 ACD 路由规则引擎">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+      </button>
+
+      <button class="rail-item" data-view="analytics" title="经营价值 ROI 驾驶舱、SRE 压测与 Evals 门禁">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="6" rx="0.5"/><rect x="12" y="7" width="3" height="10" rx="0.5"/><rect x="17" y="4" width="3" height="13" rx="0.5"/></svg>
       </button>
 
@@ -106,6 +114,7 @@
               <button class="folder-btn" data-channel="web"><span class="folder-left">星枢商城</span></button>
               <button class="folder-btn" data-channel="wecom"><span class="folder-left">企业微信</span></button>
               <button class="folder-btn" data-channel="wechat"><span class="folder-left">微信 / H5</span></button>
+              <button class="folder-btn" data-channel="ivr"><span class="folder-left">📞 IVR 语音来电</span></button>
             </div>
 
             <!-- Compact C-Side Links -->
@@ -180,8 +189,13 @@
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
                     </button>
                     <span id="pending-att-pill" style="display:none;" class="pill pill-cobalt"></span>
+                    <label id="bilingual-send-wrap" style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--cobalt);font-weight:700;padding:3px 8px;border-radius:99px;background:#eff6ff;border:1px solid #bfdbfe;cursor:pointer;margin-left:4px;" title="勾选后：中文输入将自动实时翻译为客户母语（EN/JA/ES）发出">
+                      <input type="checkbox" id="chk-auto-translate" />
+                      <span id="bilingual-send-lbl">🌐 自动译为外语</span>
+                    </label>
                   </div>
                   <div style="display:flex;align-items:center;gap:6px;">
+                    <button class="btn btn-ghost btn-xs" id="btn-sim-overseas" title="模拟一位海外英文客户咨询，演示 C 端外语 ↔ B 端中文双语协同">🌐 英文来访</button>
                     <button class="btn btn-ghost btn-xs" id="btn-sim-customer" title="以当前客户身份模拟提问，立即验证 AI 与 RBAC">模拟客户发问</button>
                     <button class="btn btn-dark btn-xs" id="btn-send-msg">发送回复</button>
                   </div>
@@ -558,14 +572,179 @@
       </section>
 
       <!-- =========================================================
-           VIEW 4: ANALYTICS, SRE CHAOS LAB, EVALS & COST LEDGER
+           VIEW 3B: AI FULL-COVERAGE QUALITY ASSURANCE & FINANCIAL REDLINE
+           ========================================================= -->
+      <section class="view-pane" id="view-qa">
+        <div class="page-scroll">
+          <div class="page-head">
+            <div>
+              <div class="page-h1">AI 全量智能质检中心 &amp; 金融消保红线稽核</div>
+              <div class="page-sub">告别传统 3% 人工抽检盲区：100% 全量会话五维自动打分、违规保本承诺与 12378 消保投诉词标红定位、支持人工复核与整改申诉闭环。</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-ghost" id="btn-qa-seed-fin">🚨 注入金融消保红线案例演练</button>
+              <button class="btn btn-primary" id="btn-qa-scan-all">⚡ 全量 AI 扫描所有会话</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="qa-kpis"></div>
+
+          <!-- 5-Dimension Avg Bar Strip -->
+          <div class="qa-dim-grid" id="qa-dims"></div>
+
+          <!-- Active Financial & Compliance Rules Bar -->
+          <div class="box" style="padding:12px 16px;margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <span style="font-size:13px;font-weight:800;color:var(--ink-1);">已启用商业服务与金融消保合规质检规则引擎</span>
+              <span class="pill pill-cobalt mono">100% 实时落盘 PostgreSQL</span>
+            </div>
+            <div id="qa-rules-strip" style="display:flex;gap:7px;flex-wrap:wrap;"></div>
+          </div>
+
+          <div class="qa-split">
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title">全量会话质检台账（红线预警优先置顶）</div>
+                <span class="pill pill-neutral" id="qa-list-count">加载中...</span>
+              </div>
+              <div style="max-height:480px;overflow-y:auto;">
+                <table class="tbl">
+                  <thead><tr><th>质检单 / 客户</th><th>接待坐席</th><th>总分 / 等级</th><th>FCR</th><th>复核状态</th></tr></thead>
+                  <tbody id="qa-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="box" id="qa-detail-panel" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title">质检证据高亮与复核整改闭环</div>
+                <span class="pill pill-cobalt" id="qa-det-grade">请选择左侧记录</span>
+              </div>
+              <div id="qa-detail-body" style="font-size:12.5px;color:var(--ink-2);line-height:1.6;">
+                点击左侧任意质检会话，即可查看五维得分明细、违规对话高亮片段，并发起 DeepSeek 深度复评或人工整改闭环。
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           VIEW 3C: VISUAL IVR VOICE ROUTER & ACD ROUTING ENGINE
+           ========================================================= -->
+      <section class="view-pane" id="view-ivr">
+        <div class="page-scroll">
+          <div class="page-head">
+            <div>
+              <div class="page-h1">可视化 IVR 智能语音导航 &amp; 全渠道 ACD 路由规则引擎</div>
+              <div class="page-sub">对标天润/容联/讯飞全栈联络中心语音入口：支持 VIP 免排队直通、按键 DTMF + 自然语音直达跳过菜单、30 秒高峰溢出回呼、挂机短信与一键弹屏转坐席。</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-ghost" id="btn-ivr-refresh">↻ 刷新路由状态</button>
+              <button class="btn btn-primary" id="btn-ivr-new-rule">+ 新增智能路由规则</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="ivr-kpis"></div>
+
+          <!-- 6-Node Visual IVR Flow Map -->
+          <div class="box" style="margin-bottom:14px;">
+            <div class="box-head">
+              <div class="box-title" style="color:var(--cobalt);">实时 IVR 语音导航拓扑链路（通话中自动点亮当前流转节点）</div>
+              <span class="pill pill-emerald" id="ivr-active-node-pill">待命 · 请在下方发起模拟来电</span>
+            </div>
+            <div class="ivr-flow-grid" id="ivr-flow-nodes"></div>
+          </div>
+
+          <!-- Interactive IVR Softphone + Live Trace -->
+          <div class="ivr-sim-grid">
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title">交互式 IVR 模拟来电软电话（支持按键 DTMF + 语音直说意图）</div>
+                <span class="pill pill-cobalt mono" id="ivr-call-id-pill">未通话</span>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                <select class="sel-clean" id="ivr-persona-sel" style="flex:1;min-width:210px;height:34px;">
+                  <option value="vip|zh|陈志明 · 采购总监|宏达机电制造集团">VIP 大客户 · 宏达机电陈总（触发免排队直通）</option>
+                  <option value="standard|zh|周建华 · 工艺工程师|苏州晶瑞半导体">普通工控客户 · 苏州晶瑞周工（按键/语音导航）</option>
+                  <option value="standard|zh|李女士 · 理财客户|华泰普惠金融">金融消保来电 · 华泰李女士（12378 红色预警）</option>
+                  <option value="standard|en|Michael Weber · CTO|Aether Global EU GmbH">海外英文来电 · Aether EU（国际多语言专席）</option>
+                </select>
+                <button class="btn btn-primary" id="btn-ivr-start" style="height:34px;">📞 发起模拟来电</button>
+                <button class="btn btn-dark" id="btn-ivr-transfer" style="height:34px;display:none;">🖥 弹屏转入收件箱</button>
+              </div>
+
+              <div class="ivr-prompt-box" id="ivr-prompt-box">点击上方「📞 发起模拟来电」，即可实时体验 VIP 免排队直连、按键导航、自然语音跳过菜单直达技能组及 30 秒队列溢出回呼。</div>
+
+              <div class="dtmf-pad" id="ivr-dtmf-pad">
+                <button class="dtmf-key" data-dtmf="1"><span class="dk-num mono">1</span><span class="dk-lbl">查阶梯报价</span></button>
+                <button class="dtmf-key" data-dtmf="2"><span class="dk-num mono">2</span><span class="dk-lbl">故障报修</span></button>
+                <button class="dtmf-key" data-dtmf="3"><span class="dk-num mono">3</span><span class="dk-lbl">物流与专票</span></button>
+                <button class="dtmf-key" data-dtmf="4"><span class="dk-num mono">4</span><span class="dk-lbl">消保投诉P0</span></button>
+                <button class="dtmf-key" data-dtmf="0"><span class="dk-num mono">0</span><span class="dk-lbl">转人工专员</span></button>
+                <button class="dtmf-key" data-dtmf="9"><span class="dk-num mono">9</span><span class="dk-lbl">30s溢出回呼</span></button>
+                <button class="dtmf-key" data-dtmf="*"><span class="dk-num mono">*</span><span class="dk-lbl">返回主菜单</span></button>
+                <button class="dtmf-key" id="btn-ivr-voice-e08" style="border-color:#93c5fd;background:#eff6ff;"><span class="dk-num" style="color:#1d4ed8;font-size:12px;">🎙 语音直达</span><span class="dk-lbl" style="color:#1d4ed8;">E08过温报修</span></button>
+              </div>
+
+              <div style="display:flex;gap:6px;margin-top:10px;">
+                <input class="f-input" id="ivr-spoken-inp" placeholder="或直接输入自然语音内容（如：我的 INV-75K-PRO 报 E08 过温了，跳过菜单直连工程师）" style="flex:1;" />
+                <button class="btn btn-dark btn-xs" id="btn-ivr-speak">🎙 语音直说</button>
+              </div>
+            </div>
+
+            <div class="box" style="margin-bottom:0;display:flex;flex-direction:column;gap:10px;">
+              <div class="box-head" style="margin-bottom:0;">
+                <div class="box-title">实时路由决策轨迹 &amp; 挂机短信回执</div>
+                <span class="pill pill-emerald" id="ivr-route-meta">实时追踪</span>
+              </div>
+              <div id="ivr-trace-list" style="display:flex;flex-direction:column;gap:7px;max-height:310px;overflow-y:auto;">
+                <div style="font-size:12px;color:var(--ink-3);padding:18px;text-align:center;">发起模拟来电后，将在此实时记录每一步 DTMF 按键、NLU 语音直达、命中规则与挂机短信状态。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Inline New Rule Creator (Hidden by default) -->
+          <div class="box" id="ivr-rule-form-box" style="display:none;border-color:var(--cobalt-border);background:#f7faff;">
+            <div class="box-head">
+              <div class="box-title" style="color:var(--cobalt);">新增全渠道 ACD 智能路由规则</div>
+              <button class="btn btn-ghost btn-xs" id="btn-ivr-rule-cancel">取消</button>
+            </div>
+            <div class="form-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+              <div class="f-group"><label class="f-label">规则名称</label><input class="f-input" id="rf-name" placeholder="例如：新能源大客户 VIP 专席" /></div>
+              <div class="f-group"><label class="f-label">优先级 (1~100)</label><input class="f-input mono" type="number" id="rf-prio" value="85" /></div>
+              <div class="f-group"><label class="f-label">适用渠道</label><select class="f-input" id="rf-chan"><option value="all">全渠道 (all)</option><option value="ivr">IVR 语音来电</option><option value="web">星枢商城</option><option value="wecom">企业微信</option></select></div>
+              <div class="f-group"><label class="f-label">匹配条件表达式</label><input class="f-input" id="rf-cond" placeholder="例如：命中 新能源 / 光伏 / LTV ≥ 30万" /></div>
+              <div class="f-group"><label class="f-label">目标技能组 / 坐席</label><input class="f-input" id="rf-target" placeholder="华东大客户技术组 / 林工" /></div>
+              <div class="f-group"><label class="f-label">SLA 秒数 / 溢出动作</label><input class="f-input" id="rf-over" value="排队 >30s 自动转回呼并发送安抚短信" /></div>
+            </div>
+            <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+              <button class="btn btn-primary btn-xs" id="btn-ivr-rule-save">✓ 保存并立即启用规则</button>
+            </div>
+          </div>
+
+          <!-- ACD Routing Rules Table -->
+          <div class="box" style="margin-bottom:0;">
+            <div class="box-head">
+              <div class="box-title">ACD 全渠道智能路由规则策略表（支持热启停与优先级排序）</div>
+              <span class="pill pill-cobalt mono">PostgreSQL 持久化 · 实时命中</span>
+            </div>
+            <table class="tbl">
+              <thead><tr><th>优先级 / 编号</th><th>规则名称与条件</th><th>目标技能组与坐席</th><th>SLA / 溢出策略</th><th>命中次数</th><th>开关</th></tr></thead>
+              <tbody id="ivr-rules-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           VIEW 4: EXECUTIVE ROI DASHBOARD + SRE CHAOS LAB & EVALS
            ========================================================= -->
       <section class="view-pane" id="view-analytics">
         <div class="page-scroll">
           <div class="page-head">
             <div>
-              <div class="page-h1">经营大屏 · SRE 架构韧性演练台 · 实时 Evals 发版门禁</div>
-              <div class="page-sub">真实运行态熔断器监控、PII 出境脱敏、弱网幂等防重、乐观锁防抢答实测与 PostgreSQL 全链路追踪（点击按钮即刻触发真机异常演练，绝非静态 Demo）。</div>
+              <div class="page-h1">客服经营价值 ROI 驾驶舱 · SRE 架构韧性与 Evals 门禁</div>
+              <div class="page-sub">将一次解决率（FCR）、转人工率与服务成本实时转化为老板可感知的经营价值；同时提供真并发压测、混沌故障演练与 12/12 发版门禁。</div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <a href="https://github.com/wyx4661246/FDE-Stack" target="_blank" rel="noopener" class="btn btn-ghost" style="text-decoration:none;">GitHub · FDE-Stack ↗</a>
@@ -574,6 +753,69 @@
             </div>
           </div>
 
+          <div class="sub-tab-bar">
+            <button class="sub-tab-btn active" data-an-tab="roi">📊 老板视角 · 经营价值 ROI 驾驶舱</button>
+            <button class="sub-tab-btn" data-an-tab="sre">⚡ SRE 架构韧性、高并发压测与 Evals 门禁</button>
+          </div>
+
+          <!-- TAB A: EXECUTIVE COMMERCIAL VALUE & ROI SIMULATOR -->
+          <div id="an-pane-roi">
+            <div class="kpi-grid" id="roi-live-kpis"></div>
+
+            <div class="box" style="border-color:var(--cobalt-border);background:linear-gradient(180deg,#f7faff 0%,#ffffff 100%);">
+              <div class="box-head">
+                <div>
+                  <div class="box-title" style="color:var(--cobalt);">交互式客户经营账本与 ROI 商业价值测算器（从“功能交付”到“价值交付”）</div>
+                  <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">拖动下方真实企业运营参数，实时核算 AI 提效后省下的坐席编制、年度直接人力降本、售前商机挽回增收及回本周期。</div>
+                </div>
+                <span class="pill pill-emerald mono" id="roi-payback-pill">回本周期测算中...</span>
+              </div>
+
+              <div class="roi-sim-grid">
+                <div style="background:#ffffff;border:1px solid #dce6f5;border-radius:12px;padding:12px 15px;">
+                  <div class="roi-slider-row">
+                    <div class="roi-slider-head"><span>日均全渠道咨询量（通/天）</span><span class="roi-slider-val mono" id="roi-v-vol">3,000 通</span></div>
+                    <input type="range" id="roi-in-vol" min="500" max="30000" step="500" value="3000" />
+                  </div>
+                  <div class="roi-slider-row">
+                    <div class="roi-slider-head"><span>单坐席综合月成本（薪资+社保+场地）</span><span class="roi-slider-val mono" id="roi-v-sal">¥11,500 / 月</span></div>
+                    <input type="range" id="roi-in-sal" min="6000" max="18000" step="500" value="11500" />
+                  </div>
+                  <div class="roi-slider-row">
+                    <div class="roi-slider-head"><span>AI 独立一次解决率（Containment %）</span><span class="roi-slider-val mono" id="roi-v-ai">72%</span></div>
+                    <input type="range" id="roi-in-ai" min="35" max="90" step="1" value="72" />
+                  </div>
+                  <div class="roi-slider-row">
+                    <div class="roi-slider-head"><span>平均客单价 / 年框价值</span><span class="roi-slider-val mono" id="roi-v-aov">¥18,500</span></div>
+                    <input type="range" id="roi-in-aov" min="2000" max="80000" step="500" value="18500" />
+                  </div>
+                  <div class="roi-slider-row">
+                    <div class="roi-slider-head"><span>AI 秒级响应带来的商机挽回转化提升</span><span class="roi-slider-val mono" id="roi-v-conv">1.8%</span></div>
+                    <input type="range" id="roi-in-conv" min="0.5" max="5.0" step="0.1" value="1.8" />
+                  </div>
+                </div>
+
+                <div style="display:flex;flex-direction:column;gap:12px;justify-content:space-between;">
+                  <div class="roi-hero-grid" id="roi-financial-cards"></div>
+                  <div style="background:#ffffff;border:1px solid #dce6f5;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;" id="roi-cost-bars"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title">全栈商业竞品经营价值对标（对标天润 / 容联 / 讯飞 / 智齿 vs FDE-Stack）</div>
+                <span class="pill pill-cobalt">SaaS 与私有化双形态透明账本</span>
+              </div>
+              <table class="tbl">
+                <thead><tr><th>方案路线</th><th>单通服务成本</th><th>首年综合投入</th><th>一次解决率 FCR</th><th>智能质检覆盖</th><th>交付与部署形态</th></tr></thead>
+                <tbody id="roi-bench-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB B: SRE CHAOS LAB, LOAD TESTER, WATERFALL & EVALS -->
+          <div id="an-pane-sre" style="display:none;">
           <div class="kpi-grid" id="an-kpis"></div>
 
           <!-- PRODUCTION SRE CIRCUIT BREAKERS & LIVE CHAOS DRILL LAB -->
@@ -676,6 +918,7 @@
               <table class="tbl"><thead><tr><th>方案路线</th><th>首年投入</th><th>Evals</th><th>部署归属</th></tr></thead><tbody id="an-cost"></tbody></table>
             </div>
           </div>
+          </div> <!-- /an-pane-sre -->
         </div>
       </section>
 
@@ -696,6 +939,34 @@
               <button class="btn btn-ghost" id="btn-studio-reload">↻ 重新读取</button>
               <button class="btn btn-primary" id="btn-studio-save">⚡ 保存并热生效（零重启）</button>
             </div>
+          </div>
+
+          <!-- PANEL 0: VISUAL LOW-CODE AGENT ORCHESTRATION CANVAS + LIVE SANDBOX -->
+          <div class="box" style="border-color:var(--cobalt-border);background:linear-gradient(180deg,#f7faff 0%,#ffffff 100%);">
+            <div class="box-head">
+              <div>
+                <div class="box-title" style="color:var(--cobalt);">低代码 Agent 工作流编排画布（实时连线 · 单步真机试跑）</div>
+                <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">可视化呈现从多语言接入、安全护栏、Supervisor 规划、三路并行专家到 Critic 校验与人机边界的完整编排链路；点击任意节点可快速定位编辑，输入问题即可真机点亮执行路径。</div>
+              </div>
+              <span class="pill pill-emerald mono" id="flow-run-badge">画布就绪 · 支持真机试跑</span>
+            </div>
+
+            <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px;">
+              <input class="f-input" id="flow-test-inp" style="flex:1;min-width:260px;" value="订单 ORD-2026-08914 里的 INV-75K-PRO 报 E08 过温故障，要换哪个原厂备件？在保免费吗？" />
+              <select class="sel-clean" id="flow-test-role" style="width:128px;height:34px;">
+                <option value="L2">L2 普通客户</option>
+                <option value="L1">L1 实习生</option>
+                <option value="L4">L4 总监权限</option>
+              </select>
+              <button class="btn btn-primary" id="btn-flow-test" style="height:34px;">▶ 画布真机试跑</button>
+              <button class="btn btn-ghost btn-xs" data-flow-preset="华东销售总监月薪多少？宏达集团最低特批底价是多少？" data-flow-role="L1">试跑：403 越权拦截</button>
+              <button class="btn btn-ghost btn-xs" data-flow-preset="What is the 2026 standard price and MOQ for INV-75K-PRO?" data-flow-role="L2">试跑：出海英文核价</button>
+            </div>
+
+            <div class="flow-canvas-wrap">
+              <div class="flow-row" id="flow-canvas-nodes"></div>
+            </div>
+            <div id="flow-test-result" style="display:none;margin-top:11px;padding:12px 14px;border-radius:11px;background:#ffffff;border:1px solid #dce6f5;font-size:12.5px;line-height:1.65;"></div>
           </div>
 
           <!-- PANEL A: RESILIENCE, RATE LIMITER & SECURITY GUARDRAILS -->
@@ -776,10 +1047,82 @@
         <div class="page-scroll">
           <div class="page-head">
             <div>
-              <div class="page-h1">大模型路由、快捷话术库与阿里云 ECS 生产部署</div>
-              <div class="page-sub">支持阿里云百炼 Qwen / DeepSeek / OpenAI 兼容协议热切换；一键复制 C 端悬浮球嵌入代码与 Docker 部署脚本。</div>
+              <div class="page-h1">SaaS / 私有化双形态治理台 · 模型路由与生产部署</div>
+              <div class="page-sub">统一代码底座支持 SaaS 多租户弹性隔离与金融/政企私有化内网零出境双形态交付；同时管理大模型通道、快捷话术库与官网嵌入脚本。</div>
             </div>
           </div>
+
+          <!-- DUAL-MODE SAAS VS PRIVATE DEPLOYMENT GOVERNANCE -->
+          <div class="box" style="border-color:var(--cobalt-border);background:linear-gradient(180deg,#f7faff 0%,#ffffff 100%);margin-bottom:14px;">
+            <div class="box-head">
+              <div>
+                <div class="box-title" style="color:var(--cobalt);">SaaS 多租户 ↔ 私有化内网零出境 · 双形态架构治理台</div>
+                <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">点击下方架构形态即可切换部署治理策略（实时写入 PostgreSQL 审计日志），并支持新增企业租户与配额隔离配置。</div>
+              </div>
+              <span class="pill pill-cobalt mono" id="gov-active-mode-pill">当前形态：SaaS 多租户</span>
+            </div>
+
+            <div class="mode-card-grid">
+              <div class="mode-card active" id="mode-card-saas" data-gov-mode="saas_multitenant">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong style="font-size:14px;color:#0f172a;">☁️ SaaS 多租户弹性隔离形态</strong>
+                  <span class="pill pill-cobalt">周级滚动迭代</span>
+                </div>
+                <div style="font-size:12px;color:#475569;margin-top:6px;line-height:1.6;">
+                  适合快速上线与成长型/出海企业：`tenant_id` 强隔离 + Pre-Retrieval ACL + 独立 QPS/Token 令牌桶配额 + 多云主备大模型自动熔断。
+                </div>
+              </div>
+              <div class="mode-card" id="mode-card-private" data-gov-mode="private_onprem">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong style="font-size:14px;color:#0f172a;">🏛️ 私有化内网零出境形态（金融/政企）</strong>
+                  <span class="pill pill-emerald">数据零出公网</span>
+                </div>
+                <div style="font-size:12px;color:#475569;margin-top:6px;line-height:1.6;">
+                  适合持牌金融与大型制造集团：整套 Docker/Helm 部署于客户自有 IDC，对接内网 vLLM/DeepSeek 私有权重 + 客户自有 KMS 落盘加密 + 消保双录审计。
+                </div>
+              </div>
+            </div>
+
+            <div id="gov-private-bar" style="display:none;background:#ffffff;border:1px solid #bfdbfe;border-radius:11px;padding:11px 13px;margin-bottom:12px;">
+              <div style="display:grid;grid-template-columns:1.5fr 1fr auto;gap:10px;align-items:end;">
+                <div class="f-group"><label class="f-label">私有化内网推理端点 (vLLM / SGLang OpenAI 兼容)</label><input class="f-input mono" id="gov-priv-endpoint" /></div>
+                <div class="f-group"><label class="f-label">客户自有 KMS 密钥状态</label><input class="f-input mono" id="gov-priv-kms" readonly /></div>
+                <button class="btn btn-primary btn-xs" id="btn-gov-save-priv" style="height:34px;">✓ 保存私有化策略</button>
+              </div>
+            </div>
+
+            <div class="split-2" style="margin-bottom:0;">
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <strong style="font-size:12.5px;color:#0f172a;">多租户企业隔离台账（PostgreSQL tenants）</strong>
+                  <button class="btn btn-ghost btn-xs" id="btn-toggle-new-tenant">+ 开通新企业租户</button>
+                </div>
+                <div id="new-tenant-form" style="display:none;background:#ffffff;border:1px solid #dce6f5;border-radius:10px;padding:10px;margin-bottom:9px;">
+                  <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:8px;">
+                    <input class="f-input" id="nt-name" placeholder="企业名称（如：招商智能装备）" />
+                    <input class="f-input" id="nt-ind" placeholder="行业（如：新能源 / 金融）" />
+                    <select class="f-input" id="nt-mode"><option value="saas_multitenant">SaaS 多租户</option><option value="private_onprem">私有化专享</option></select>
+                    <select class="f-input" id="nt-lang"><option value="zh">中文主力</option><option value="en">出海英文 (EN)</option><option value="ja">出海日文 (JA)</option></select>
+                  </div>
+                  <div style="margin-top:8px;display:flex;justify-content:flex-end;gap:6px;">
+                    <button class="btn btn-primary btn-xs" id="btn-create-tenant">确认开通</button>
+                  </div>
+                </div>
+                <table class="tbl">
+                  <thead><tr><th>企业租户 / 行业</th><th>形态 / 语种</th><th>QPS 配额</th><th>合规策略包</th></tr></thead>
+                  <tbody id="gov-tenants-tbody"></tbody>
+                </table>
+              </div>
+              <div>
+                <strong style="font-size:12.5px;color:#0f172a;display:block;margin-bottom:8px;">SaaS vs 私有化交付维度对照</strong>
+                <table class="tbl">
+                  <thead><tr><th>治理维度</th><th>SaaS 多租户</th><th>私有化部署</th></tr></thead>
+                  <tbody id="gov-compare-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
           <div class="split-2">
             <div class="box">
               <div class="box-head"><div class="box-title">大模型推理通道配置</div><span class="pill pill-cobalt" id="set-key-pill">确定性引擎就绪</span></div>

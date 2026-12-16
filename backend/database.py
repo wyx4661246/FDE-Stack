@@ -429,6 +429,78 @@ def init_db() -> None:
                 detail TEXT DEFAULT '',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS qa_inspections (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                customer_name TEXT NOT NULL,
+                customer_company TEXT NOT NULL,
+                assignee_name TEXT NOT NULL,
+                channel TEXT NOT NULL DEFAULT 'web',
+                total_score REAL NOT NULL DEFAULT 95.0,
+                grade TEXT NOT NULL DEFAULT 'A',
+                fcr_resolved INTEGER NOT NULL DEFAULT 1,
+                redline_triggered INTEGER NOT NULL DEFAULT 0,
+                redline_category TEXT DEFAULT '',
+                dimensions_json TEXT NOT NULL DEFAULT '{}',
+                violations_json TEXT NOT NULL DEFAULT '[]',
+                ai_summary TEXT NOT NULL DEFAULT '',
+                review_status TEXT NOT NULL DEFAULT 'auto_audited',
+                reviewer_name TEXT DEFAULT '',
+                review_comment TEXT DEFAULT '',
+                inspected_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS routing_rules (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                priority INTEGER NOT NULL DEFAULT 50,
+                channel TEXT NOT NULL DEFAULT 'all',
+                condition_expr TEXT NOT NULL,
+                target_group TEXT NOT NULL,
+                target_agent TEXT NOT NULL,
+                sla_seconds INTEGER NOT NULL DEFAULT 120,
+                overflow_action TEXT NOT NULL DEFAULT '转回呼工单并发送安抚短信',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                hit_count INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ivr_call_logs (
+                id TEXT PRIMARY KEY,
+                caller_name TEXT NOT NULL,
+                caller_company TEXT NOT NULL,
+                caller_tier TEXT NOT NULL DEFAULT 'standard',
+                lang TEXT NOT NULL DEFAULT 'zh',
+                current_node TEXT NOT NULL DEFAULT 'welcome',
+                status TEXT NOT NULL DEFAULT 'active',
+                matched_rule TEXT DEFAULT '',
+                target_group TEXT DEFAULT '',
+                target_agent TEXT DEFAULT '',
+                wait_seconds INTEGER DEFAULT 0,
+                overflowed INTEGER DEFAULT 0,
+                sms_sent INTEGER DEFAULT 0,
+                conversation_id TEXT DEFAULT '',
+                trace_json TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS tenants (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                industry TEXT NOT NULL,
+                plan_tier TEXT NOT NULL DEFAULT 'enterprise',
+                deploy_mode TEXT NOT NULL DEFAULT 'saas_multitenant',
+                qps_quota INTEGER NOT NULL DEFAULT 120,
+                monthly_token_quota INTEGER NOT NULL DEFAULT 5000000,
+                compliance_pack TEXT NOT NULL DEFAULT 'industrial_standard',
+                default_lang TEXT NOT NULL DEFAULT 'zh',
+                llm_endpoint TEXT NOT NULL DEFAULT 'deepseek-flash (云端加密)',
+                data_residency TEXT NOT NULL DEFAULT '华东-杭州金融云隔离区',
+                status TEXT NOT NULL DEFAULT 'active',
+                created_at TEXT NOT NULL
+            );
             """
         )
         conn.commit()
@@ -450,6 +522,9 @@ def init_db() -> None:
         try:
             if is_pg():
                 conn.execute("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1")
+                conn.execute("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS lang TEXT DEFAULT 'zh'")
+                conn.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS lang TEXT DEFAULT 'zh'")
+                conn.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS translated_content TEXT DEFAULT ''")
                 conn.execute("ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS search_tokens TEXT DEFAULT ''")
                 # Defer PG GIN index creation until bulk seed completes (3s cold-start vs 3m row-by-row GIN flush)
                 cnt = conn.execute("SELECT COUNT(*) AS c FROM kb_chunks").fetchone()["c"]
@@ -462,6 +537,13 @@ def init_db() -> None:
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()]
                 if "version" not in cols:
                     conn.execute("ALTER TABLE conversations ADD COLUMN version INTEGER DEFAULT 1")
+                if "lang" not in cols:
+                    conn.execute("ALTER TABLE conversations ADD COLUMN lang TEXT DEFAULT 'zh'")
+                mcols = [r[1] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
+                if "lang" not in mcols:
+                    conn.execute("ALTER TABLE messages ADD COLUMN lang TEXT DEFAULT 'zh'")
+                if "translated_content" not in mcols:
+                    conn.execute("ALTER TABLE messages ADD COLUMN translated_content TEXT DEFAULT ''")
                 ccols = [r[1] for r in conn.execute("PRAGMA table_info(kb_chunks)").fetchall()]
                 if "search_tokens" not in ccols:
                     conn.execute("ALTER TABLE kb_chunks ADD COLUMN search_tokens TEXT DEFAULT ''")

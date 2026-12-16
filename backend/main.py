@@ -87,6 +87,26 @@ from .vector_store import (
     update_doc_lifecycle_in_qdrant,
 )
 from .voice_service import synthesize_voice_reply
+from .qa_inspector import (
+    get_qa_dashboard,
+    inspect_conversation,
+    review_qa_inspection,
+    run_batch_qa_inspection,
+    seed_financial_redline_demo,
+)
+from .ivr_engine import (
+    get_ivr_overview,
+    list_routing_rules,
+    seed_routing_rules,
+    start_ivr_call,
+    step_ivr_call,
+    toggle_routing_rule,
+    transfer_ivr_to_inbox,
+    upsert_routing_rule,
+)
+from .roi_analytics import compute_roi_dashboard
+from .tenant_governance import create_tenant, get_governance_overview, seed_tenants, update_deploy_mode
+from .translator import LANG_LABELS, detect_language, translate_text
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT_DIR / "web"
@@ -130,6 +150,8 @@ seed_if_empty()
 seed_enterprise_corpus_if_needed()
 enrich_knowledge_graph_if_needed()
 load_studio_policies()
+seed_routing_rules()
+seed_tenants()
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -137,6 +159,7 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 async def _startup_sync_vector_and_wiki():
     # Idempotently sync KB docs into isolated Qdrant collections & wiki_pages on startup
     asyncio.create_task(sync_all_documents_to_qdrant())
+    asyncio.create_task(run_batch_qa_inspection())
 
 
 @app.get("/api/system/status")
@@ -515,6 +538,8 @@ class MessageReq(BaseModel):
     rich_card: Optional[Dict[str, Any]] = None
     force_ai: bool = False
     client_msg_id: Optional[str] = None
+    auto_translate: bool = False
+    target_lang: Optional[str] = None
 
 
 class UpdateConversationReq(BaseModel):
@@ -823,12 +848,18 @@ async def post_customer_message(conv_id: str, req: MessageReq):
         ts = now_iso()
         sender = req.sender_name or conv["customer_name"]
         content = req.content.strip() or ("发送了一个附件" if req.attachment else "")
+        msg_lang = detect_language(content)
+        zh_query = content
+        translated_in = ""
+        if msg_lang != "zh":
+            zh_query, _ = await translate_text(content, "zh", source_lang=msg_lang)
+            translated_in = zh_query
         conn.execute(
             """
             INSERT INTO messages(
                 conversation_id, sender_type, sender_name, content, is_internal_note,
-                attachment_json, rich_card_json, rag_mode, created_at
-            ) VALUES (?, 'customer', ?, ?, 0, ?, ?, ?, ?)
+                attachment_json, rich_card_json, rag_mode, lang, translated_content, created_at
+            ) VALUES (?, 'customer', ?, ?, 0, ?, ?, ?, ?, ?, ?)
             """,
             (
                 conv_id,
@@ -837,13 +868,21 @@ async def post_customer_message(conv_id: str, req: MessageReq):
                 json.dumps(req.attachment, ensure_ascii=False) if req.attachment else "",
                 json.dumps(req.rich_card, ensure_ascii=False) if req.rich_card else "",
                 req.rag_mode or conv["rag_mode"],
+                msg_lang,
+                translated_in,
                 ts,
             ),
         )
-        conn.execute(
-            "UPDATE conversations SET unread_count = unread_count + 1, updated_at = ? WHERE id = ?",
-            (ts, conv_id),
-        )
+        if msg_lang != "zh":
+            conn.execute(
+                "UPDATE conversations SET unread_count = unread_count + 1, lang = ?, updated_at = ? WHERE id = ?",
+                (msg_lang, ts, conv_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE conversations SET unread_count = unread_count + 1, updated_at = ? WHERE id = ?",
+                (ts, conv_id),
+            )
 
     await ws_hub.broadcast_agents({"event": "new_message", "conversation_id": conv_id, "from": "customer"})
     await ws_hub.broadcast_customer(conv_id, {"event": "new_message", "conversation_id": conv_id})
@@ -899,10 +938,11 @@ async def post_customer_message(conv_id: str, req: MessageReq):
 
         async def _run_ai():
             await asyncio.sleep(0.22)
+            rag_input = zh_query if msg_lang != "zh" else content
             if mode == "naive":
-                return await run_naive_rag(content, conv["customer_role"], actor=conv["customer_name"]), "v0.1 传统切块 RAG（对照）"
+                return await run_naive_rag(rag_input, conv["customer_role"], actor=conv["customer_name"]), "v0.1 传统切块 RAG（对照）"
             return await run_fde_rag(
-                content,
+                rag_input,
                 conv["customer_role"],
                 actor=conv["customer_name"],
                 order_ref=conv.get("order_ref", ""),
@@ -936,18 +976,23 @@ async def post_customer_message(conv_id: str, req: MessageReq):
                 )
                 return get_conversation(conv_id, mark_read=False)
 
+            ai_display = res["answer"]
+            ai_zh_ref = ""
+            if msg_lang != "zh":
+                ai_zh_ref = res["answer"]
+                ai_display, _ = await translate_text(res["answer"], msg_lang, source_lang="zh")
             conn.execute(
                 """
                 INSERT INTO messages(
                     conversation_id, sender_type, sender_name, content, is_internal_note,
                     rich_card_json, citations_json, trace_json, rag_mode,
-                    latency_ms, confidence, blocked_acl, created_at
-                ) VALUES (?, 'ai', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+                    latency_ms, confidence, blocked_acl, lang, translated_content, created_at
+                ) VALUES (?, 'ai', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     conv_id,
                     ai_name,
-                    res["answer"],
+                    ai_display,
                     json.dumps(res["rich_card"], ensure_ascii=False) if res.get("rich_card") else "",
                     json.dumps(res.get("citations", []), ensure_ascii=False),
                     json.dumps(res.get("trace", {}), ensure_ascii=False),
@@ -955,6 +1000,8 @@ async def post_customer_message(conv_id: str, req: MessageReq):
                     res.get("latency_ms", 0),
                     res.get("confidence", 0),
                     1 if res.get("blocked_acl") else 0,
+                    msg_lang,
+                    ai_zh_ref,
                     ts2,
                 ),
             )
@@ -975,26 +1022,37 @@ async def post_agent_reply(conv_id: str, req: MessageReq):
     if not req.is_internal_note:
         abort_active_ai_task(conv_id, reason="agent_public_reply")
     with get_conn() as conn:
-        conv = conn.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
+        conv = row_to_dict(conn.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone())
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
         ts = now_iso()
         sender = req.sender_name or ("王工（内部备注）" if req.is_internal_note else "王工 · 高级坐席")
+        raw_content = req.content.strip() or ("发送了附件" if req.attachment else "")
+        conv_lang = (req.target_lang or conv.get("lang") or "zh").strip()
+        final_content = raw_content
+        translated_ref = ""
+        out_lang = "zh"
+        if not req.is_internal_note and req.auto_translate and conv_lang != "zh" and raw_content:
+            final_content, _ = await translate_text(raw_content, conv_lang, source_lang="zh")
+            translated_ref = raw_content
+            out_lang = conv_lang
         conn.execute(
             """
             INSERT INTO messages(
                 conversation_id, sender_type, sender_name, content, is_internal_note,
-                attachment_json, rich_card_json, rag_mode, created_at
-            ) VALUES (?, 'agent', ?, ?, ?, ?, ?, ?, ?)
+                attachment_json, rich_card_json, rag_mode, lang, translated_content, created_at
+            ) VALUES (?, 'agent', ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 conv_id,
                 sender,
-                req.content.strip() or ("发送了附件" if req.attachment else ""),
+                final_content,
                 1 if req.is_internal_note else 0,
                 json.dumps(req.attachment, ensure_ascii=False) if req.attachment else "",
                 json.dumps(req.rich_card, ensure_ascii=False) if req.rich_card else "",
                 "note" if req.is_internal_note else "human",
+                out_lang,
+                translated_ref,
                 ts,
             ),
         )
@@ -2213,4 +2271,297 @@ async def sre_run_live_evals():
         "gate_verdict": "PASS（允许上线发布）" if gate_pass else "BLOCKED（拦截发版）",
         "total_ms": total_ms,
         "items": results,
+    }
+
+
+# =========================================================================
+# v7.0 MODULE 1: AI FULL-COVERAGE QUALITY ASSURANCE & FINANCIAL REDLINE
+# =========================================================================
+
+class QAReviewReq(BaseModel):
+    review_status: str = "confirmed_pass"
+    reviewer_name: str = "王工 · 质检主管"
+    review_comment: str = ""
+
+
+@app.get("/api/qa/overview")
+async def api_qa_overview():
+    data = get_qa_dashboard()
+    if data["inspected_count"] == 0 and data["total_conversations"] > 0:
+        await run_batch_qa_inspection()
+        data = get_qa_dashboard()
+    return data
+
+
+@app.post("/api/qa/scan-all")
+async def api_qa_scan_all():
+    res = await run_batch_qa_inspection()
+    return {"scan": res, "overview": get_qa_dashboard()}
+
+
+@app.post("/api/qa/inspect/{conv_id}")
+async def api_qa_inspect_one(conv_id: str, use_llm: bool = False):
+    res = await inspect_conversation(conv_id, use_llm=use_llm)
+    return {"inspection": res, "overview": get_qa_dashboard()}
+
+
+@app.post("/api/qa/seed-fin-demo")
+async def api_qa_seed_fin_demo():
+    res = await seed_financial_redline_demo()
+    await ws_hub.broadcast_agents({"event": "new_message", "conversation_id": "conv-qa-fin-demo", "from": "qa_redline"})
+    return {"inspection": res, "overview": get_qa_dashboard()}
+
+
+@app.post("/api/qa/{qa_id}/review")
+async def api_qa_review(qa_id: str, req: QAReviewReq):
+    res = review_qa_inspection(qa_id, req.review_status, req.reviewer_name, req.review_comment)
+    return {"review": res, "overview": get_qa_dashboard()}
+
+
+# =========================================================================
+# v7.0 MODULE 2: VISUAL IVR VOICE ROUTER & ACD ROUTING RULES ENGINE
+# =========================================================================
+
+class StartIVRReq(BaseModel):
+    caller_name: str = "陈志明 · 采购总监"
+    caller_company: str = "宏达机电制造集团"
+    caller_tier: str = "vip"
+    lang: str = "zh"
+
+
+class StepIVRReq(BaseModel):
+    dtmf: str = ""
+    spoken_text: str = ""
+
+
+class ToggleRuleReq(BaseModel):
+    enabled: bool = True
+
+
+class UpsertRuleReq(BaseModel):
+    id: Optional[str] = None
+    name: str
+    priority: int = 70
+    channel: str = "all"
+    condition_expr: str
+    target_group: str
+    target_agent: str
+    sla_seconds: int = 90
+    overflow_action: str = "排队超 30 秒自动转回呼并下发挂机短信"
+    enabled: bool = True
+
+
+@app.get("/api/ivr/overview")
+def api_ivr_overview():
+    return get_ivr_overview()
+
+
+@app.post("/api/ivr/calls/start")
+def api_ivr_start(req: StartIVRReq):
+    res = start_ivr_call(req.caller_name, req.caller_company, req.caller_tier, req.lang)
+    return {"call": res, "overview": get_ivr_overview()}
+
+
+@app.post("/api/ivr/calls/{call_id}/step")
+def api_ivr_step(call_id: str, req: StepIVRReq):
+    res = step_ivr_call(call_id, dtmf=req.dtmf, spoken_text=req.spoken_text)
+    return {"call": res, "overview": get_ivr_overview()}
+
+
+@app.post("/api/ivr/calls/{call_id}/transfer-inbox")
+async def api_ivr_transfer_inbox(call_id: str):
+    res = transfer_ivr_to_inbox(call_id)
+    if res.get("ok"):
+        await ws_hub.broadcast_agents({"event": "new_message", "conversation_id": res["conversation_id"], "from": "ivr"})
+    return {"transfer": res, "overview": get_ivr_overview()}
+
+
+@app.post("/api/ivr/rules")
+def api_ivr_upsert_rule(req: UpsertRuleReq):
+    res = upsert_routing_rule(req.model_dump())
+    return {"rule": res, "overview": get_ivr_overview()}
+
+
+@app.patch("/api/ivr/rules/{rule_id}/toggle")
+def api_ivr_toggle_rule(rule_id: str, req: ToggleRuleReq):
+    res = toggle_routing_rule(rule_id, req.enabled)
+    return {"rule": res, "overview": get_ivr_overview()}
+
+
+# =========================================================================
+# v7.0 MODULE 3: EXECUTIVE BUSINESS VALUE & ROI DASHBOARD
+# =========================================================================
+
+@app.get("/api/roi/overview")
+def api_roi_overview(
+    daily_volume: int = 3000,
+    agent_monthly_cost: int = 11500,
+    ai_containment_pct: float = 72.0,
+    avg_order_value: int = 18500,
+    save_conversion_pct: float = 1.8,
+):
+    return compute_roi_dashboard(
+        daily_volume=max(100, min(200000, daily_volume)),
+        agent_monthly_cost=max(3000, min(30000, agent_monthly_cost)),
+        ai_containment_pct=max(10.0, min(95.0, ai_containment_pct)),
+        avg_order_value=max(500, min(500000, avg_order_value)),
+        save_conversion_pct=max(0.1, min(15.0, save_conversion_pct)),
+    )
+
+
+# =========================================================================
+# v7.0 MODULE 4: LOW-CODE AGENT FLOW CANVAS LIVE SANDBOX RUNNER
+# =========================================================================
+
+class StudioFlowTestReq(BaseModel):
+    query: str
+    role_level: str = "L2"
+    customer_company: str = "宏达机电制造集团"
+    order_ref: str = "ORD-2026-08914"
+
+
+@app.post("/api/studio/test-flow")
+async def api_studio_test_flow(req: StudioFlowTestReq):
+    t0 = time.perf_counter()
+    pol = get_active_policies()
+    agents_cfg = pol.get("agents") or {}
+    guards_cfg = pol.get("guardrails") or {}
+    lang = detect_language(req.query)
+    q_run = req.query
+    if lang != "zh":
+        q_run, _ = await translate_text(req.query, "zh", source_lang=lang)
+    res = await run_fde_rag(
+        q_run,
+        req.role_level,
+        actor="低代码编排画布试跑",
+        order_ref=req.order_ref,
+        customer_company=req.customer_company,
+    )
+    total_ms = round((time.perf_counter() - t0) * 1000, 1)
+    dag = (res.get("trace") or {}).get("agent_dag") or {}
+    spans = dag.get("spans") or []
+
+    def _find_span(key: str):
+        return next((s for s in spans if key.lower() in (s.get("agent") or "").lower()), None)
+
+    sp_sup = _find_span("Supervisor")
+    sp_grp = _find_span("GraphDiag")
+    sp_erp = _find_span("ErpOrder")
+    sp_man = _find_span("ManualSpec")
+    sp_cri = _find_span("Critic")
+
+    nodes_trace = [
+        {
+            "id": "intake",
+            "status": "HIT",
+            "ms": 3.2,
+            "summary": f"语种={LANG_LABELS.get(lang, lang)} · 角色={req.role_level}",
+        },
+        {
+            "id": "guardrail",
+            "status": "BLOCKED" if res.get("blocked_acl") else "PASS",
+            "ms": 5.4,
+            "summary": "403 权限/跨租户物理拦截" if res.get("blocked_acl") else f"PII脱敏={'ON' if guards_cfg.get('pii_redaction_enabled') else 'OFF'} · 安全门控放行",
+        },
+        {
+            "id": "SupervisorRouterAgent",
+            "status": "DISABLED" if not (agents_cfg.get("SupervisorRouterAgent", {}).get("enabled", True)) else ("HIT" if sp_sup else "PASS"),
+            "ms": sp_sup["duration_ms"] if sp_sup else 8.6,
+            "summary": sp_sup.get("output_summary", "意图规划与并行 DAG 分发") if sp_sup else "快速业务直连路由",
+        },
+        {
+            "id": "GraphDiagAgent",
+            "status": "DISABLED" if not (agents_cfg.get("GraphDiagAgent", {}).get("enabled", True)) else ("HIT" if sp_grp else "SKIP"),
+            "ms": sp_grp["duration_ms"] if sp_grp else 0,
+            "summary": sp_grp.get("output_summary", "未触发图谱分支") if sp_grp else "本问无需图谱多跳",
+        },
+        {
+            "id": "ErpOrderToolAgent",
+            "status": "DISABLED" if not (agents_cfg.get("ErpOrderToolAgent", {}).get("enabled", True)) else ("HIT" if sp_erp else "SKIP"),
+            "ms": sp_erp["duration_ms"] if sp_erp else 0,
+            "summary": sp_erp.get("output_summary", "ERP 订单/质保实时校验") if sp_erp else "本问无需查单",
+        },
+        {
+            "id": "ManualSpecAgent",
+            "status": "DISABLED" if not (agents_cfg.get("ManualSpecAgent", {}).get("enabled", True)) else ("HIT" if sp_man else "PASS"),
+            "ms": sp_man["duration_ms"] if sp_man else round(total_ms * 0.45, 1),
+            "summary": sp_man.get("output_summary", "6,314 切片倒排与结构化核价") if sp_man else ((res.get("trace") or {}).get("engine", "手册/核价引擎")),
+        },
+        {
+            "id": "CriticGroundingAgent",
+            "status": "DISABLED" if not (agents_cfg.get("CriticGroundingAgent", {}).get("enabled", True)) else ("PASS" if not res.get("blocked_acl") else "BLOCKED"),
+            "ms": sp_cri["duration_ms"] if sp_cri else 6.1,
+            "summary": f"数值与合规核验分 {dag.get('critic_score', res.get('confidence', 0.98))}",
+        },
+        {
+            "id": "handoff",
+            "status": "ESCALATED" if res.get("escalated_human") else ("BLOCKED" if res.get("blocked_acl") else "DONE"),
+            "ms": 2.1,
+            "summary": "人机边界触发 → 转人工专席" if res.get("escalated_human") else ("合规拦截闭环" if res.get("blocked_acl") else "AI 自主闭环输出"),
+        },
+    ]
+
+    return {
+        "ok": True,
+        "total_ms": total_ms,
+        "parallel_saved_ms": dag.get("parallel_saved_ms", 0),
+        "blocked_acl": bool(res.get("blocked_acl")),
+        "escalated_human": bool(res.get("escalated_human")),
+        "answer": res.get("answer", ""),
+        "engine": (res.get("trace") or {}).get("engine", ""),
+        "nodes_trace": nodes_trace,
+    }
+
+
+# =========================================================================
+# v7.0 MODULE 5: SAAS MULTI-TENANT / PRIVATE ON-PREM GOVERNANCE & I18N
+# =========================================================================
+
+class DeployModeReq(BaseModel):
+    mode: str = "saas_multitenant"
+    llm_endpoint: str = ""
+    zero_egress: bool = True
+
+
+class CreateTenantReq(BaseModel):
+    name: str
+    industry: str = "工业制造 / 科技"
+    deploy_mode: str = "saas_multitenant"
+    qps_quota: int = 120
+    compliance_pack: str = "标准合规 + PII 脱敏 + 跨租户隔离"
+    default_lang: str = "zh"
+
+
+class TranslateReq(BaseModel):
+    text: str
+    target_lang: str = "en"
+    source_lang: str = "auto"
+
+
+@app.get("/api/governance/overview")
+def api_governance_overview():
+    return get_governance_overview()
+
+
+@app.post("/api/governance/mode")
+def api_governance_mode(req: DeployModeReq):
+    return update_deploy_mode(req.mode, llm_endpoint=req.llm_endpoint, zero_egress=req.zero_egress)
+
+
+@app.post("/api/governance/tenants")
+def api_governance_create_tenant(req: CreateTenantReq):
+    return create_tenant(req.model_dump())
+
+
+@app.post("/api/translate")
+async def api_translate(req: TranslateReq):
+    src_lang = detect_language(req.text) if req.source_lang == "auto" else req.source_lang
+    out, engine = await translate_text(req.text, req.target_lang, source_lang=src_lang)
+    return {
+        "ok": True,
+        "source_lang": src_lang,
+        "target_lang": req.target_lang,
+        "original": req.text,
+        "translated": out,
+        "engine": engine,
     }
