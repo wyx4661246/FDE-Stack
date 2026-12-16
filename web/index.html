@@ -189,15 +189,15 @@
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
                     </button>
                     <span id="pending-att-pill" style="display:none;" class="pill pill-cobalt"></span>
-                    <label id="bilingual-send-wrap" style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--cobalt);font-weight:700;padding:3px 8px;border-radius:99px;background:#eff6ff;border:1px solid #bfdbfe;cursor:pointer;margin-left:4px;" title="勾选后：中文输入将自动实时翻译为客户母语（EN/JA/ES）发出">
+                    <label id="bilingual-send-wrap" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--cobalt);font-weight:700;padding:3px 8px;border-radius:99px;background:#eff6ff;border:1px solid #bfdbfe;cursor:pointer;margin-left:2px;white-space:nowrap;flex-shrink:0;" title="勾选后：中文输入将自动实时翻译为客户母语（EN/JA/ES）发出">
                       <input type="checkbox" id="chk-auto-translate" />
-                      <span id="bilingual-send-lbl">🌐 自动译为外语</span>
+                      <span id="bilingual-send-lbl">🌐 自动译发</span>
                     </label>
                   </div>
-                  <div style="display:flex;align-items:center;gap:6px;">
-                    <button class="btn btn-ghost btn-xs" id="btn-sim-overseas" title="模拟一位海外英文客户咨询，演示 C 端外语 ↔ B 端中文双语协同">🌐 英文来访</button>
-                    <button class="btn btn-ghost btn-xs" id="btn-sim-customer" title="以当前客户身份模拟提问，立即验证 AI 与 RBAC">模拟客户发问</button>
-                    <button class="btn btn-dark btn-xs" id="btn-send-msg">发送回复</button>
+                  <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
+                    <button class="btn btn-ghost btn-xs" id="btn-sim-overseas" style="white-space:nowrap;" title="模拟一位海外英文客户咨询，演示 C 端外语 ↔ B 端中文双语协同">🌐 英文来访</button>
+                    <button class="btn btn-ghost btn-xs" id="btn-sim-customer" style="white-space:nowrap;" title="以当前客户身份模拟提问，立即验证 AI 与 RBAC">模拟提问</button>
+                    <button class="btn btn-dark btn-xs" id="btn-send-msg" style="white-space:nowrap;">发送</button>
                   </div>
                 </div>
               </div>

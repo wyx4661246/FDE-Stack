@@ -412,7 +412,7 @@ function renderRightPanel(conv) {
   if (chkTr && lblTr) {
     const isForeign = conv.lang && conv.lang !== "zh";
     chkTr.checked = Boolean(isForeign);
-    lblTr.textContent = isForeign ? `🌐 自动译为 ${conv.lang.toUpperCase()} 发送` : "🌐 自动译为外语";
+    lblTr.textContent = isForeign ? `🌐 译发 ${conv.lang.toUpperCase()}` : "🌐 自动译发";
   }
 
   $("#det-tags").innerHTML = (conv.tags || []).map((t) => `<span class="pill pill-neutral">#${esc(t)}</span>`).join("");
@@ -3627,7 +3627,7 @@ function bindV7FullStackEvents() {
         state.folder = "all_open";
         state.channel = "all";
         await loadConversations(false);
-        await selectConversation(r.transfer.conversation_id);
+        await selectConv(r.transfer.conversation_id);
       }
     });
   }
@@ -3764,7 +3764,7 @@ function bindV7FullStackEvents() {
       });
       toast("已接入海外英文客户咨询，实时中英双语互译已开启！");
       await loadConversations(false);
-      await selectConversation(c.id);
+      await selectConv(c.id);
     });
   }
 }
