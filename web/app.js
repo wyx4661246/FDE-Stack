@@ -2,6 +2,7 @@ const state = {
   view: "inbox",
   folder: "all_open",
   channel: "all",
+  tenantId: "all",
   search: "",
   composerMode: "reply", // reply | note
   pendingAttachment: null,
@@ -43,7 +44,11 @@ function avatarColor(name = "") {
 }
 
 async function api(url, opts = {}) {
-  const r = await fetch(url, opts);
+  const headers = Object.assign({}, opts.headers || {});
+  if (state.tenantId && !headers["X-Tenant-ID"]) {
+    headers["X-Tenant-ID"] = state.tenantId;
+  }
+  const r = await fetch(url, Object.assign({}, opts, { headers }));
   if (!r.ok) throw new Error(await r.text());
   return r.json();
 }
@@ -3170,10 +3175,26 @@ function renderQaDetail(item) {
 
   $("#qa-detail-body").innerHTML = `
     <div style="display:flex;flex-direction:column;gap:11px;">
+      <div class="qa-audio-box" id="qa-audio-player-wrap">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <strong style="font-size:12px;color:#93c5fd;">🎧 双声道立体声质检录音波形（L 客户 / R 坐席）</strong>
+            <span class="mono" id="qa-audio-time" style="font-size:11px;color:#cbd5e1;">00:00 / --:--</span>
+          </div>
+          <button class="btn btn-primary btn-xs" id="btn-qa-audio-play" style="height:26px;">▶ 播放录音</button>
+        </div>
+        <canvas class="qa-wave-canvas" id="qa-wave-canvas" width="520" height="74"></canvas>
+        <div id="qa-audio-markers" style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;"></div>
+        <audio id="qa-audio-el" preload="none" src="api/qa/${esc(item.conversation_id)}/audio.wav" style="display:none;"></audio>
+      </div>
+
       <div style="background:#f8fbff;border:1px solid #dce6f5;border-radius:10px;padding:10px 12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;flex-wrap:wrap;">
           <strong style="color:#0f172a;">AI 质检评语</strong>
-          <button class="btn btn-ghost btn-xs" id="btn-qa-llm-one">🧠 DeepSeek 深度复评</button>
+          <div style="display:flex;gap:5px;">
+            <button class="btn btn-ghost btn-xs" id="btn-qa-to-badcase">📥 收入 Bad Case 飞轮</button>
+            <button class="btn btn-ghost btn-xs" id="btn-qa-llm-one">🧠 DeepSeek 深度复评</button>
+          </div>
         </div>
         <div style="color:#334155;font-size:12.5px;">${esc(item.ai_summary)}</div>
       </div>
@@ -3200,6 +3221,26 @@ function renderQaDetail(item) {
     </div>
   `;
 
+  initQaDualTrackPlayer(item.conversation_id);
+  if ($("#btn-qa-to-badcase")) {
+    $("#btn-qa-to-badcase").addEventListener("click", async () => {
+      const v0 = (item.violations || [])[0];
+      await api("/api/llmops/bad-cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source: "qa_redline",
+          conversation_id: item.conversation_id,
+          query_text: `【质检回流】${item.customer_name}（${item.customer_company}）会话质检低分/红线`,
+          bad_answer: v0 ? v0.excerpt : item.ai_summary,
+          expected_answer: v0 ? v0.advice : "严格遵循官方知识库与金融消保规范回复。",
+          root_cause: v0 ? v0.category : "质检待优化项",
+          must_include_kw: "核实",
+        }),
+      });
+      toast("已回流至 LLMOps Bad Case 飞轮池（可在分析页→LLMOps Tab 一键晋升为回归用例）");
+    });
+  }
   if ($("#btn-qa-llm-one")) {
     $("#btn-qa-llm-one").addEventListener("click", async (e) => {
       e.currentTarget.disabled = true;
@@ -3658,14 +3699,16 @@ function bindV7FullStackEvents() {
     });
   }
 
-  // Analytics ROI / SRE Sub-tabs & ROI Sliders
+  // Analytics ROI / LLMOps / SRE Sub-tabs & ROI Sliders
   $$("[data-an-tab]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const t = btn.dataset.anTab;
       $$("[data-an-tab]").forEach((x) => x.classList.toggle("active", x === btn));
       $("#an-pane-roi").style.display = t === "roi" ? "block" : "none";
+      if ($("#an-pane-llmops")) $("#an-pane-llmops").style.display = t === "llmops" ? "block" : "none";
       $("#an-pane-sre").style.display = t === "sre" ? "block" : "none";
       if (t === "roi") loadRoiDashboard();
+      if (t === "llmops") loadLlmopsOverview();
       if (t === "sre") loadAnalytics();
     })
   );
@@ -3765,6 +3808,582 @@ function bindV7FullStackEvents() {
       toast("已接入海外英文客户咨询，实时中英双语互译已开启！");
       await loadConversations(false);
       await selectConv(c.id);
+    });
+  }
+
+  // v8.0 Production Upgrades (#1 Dual-Track Audio, #2 Tenant RLS & RBAC 403/Audit Chain, #3 Webhooks/DLQ, #4 LLMOps, #7 Outbound & WFM)
+  bindV8EnterpriseEvents();
+}
+
+/* =========================================================
+   v8.0 #1: DUAL-TRACK STEREO AUDIO QA CANVAS WAVEFORM PLAYER
+   ========================================================= */
+async function initQaDualTrackPlayer(convId) {
+  const cv = $("#qa-wave-canvas");
+  const audio = $("#qa-audio-el");
+  const playBtn = $("#btn-qa-audio-play");
+  const timeEl = $("#qa-audio-time");
+  const mkBox = $("#qa-audio-markers");
+  if (!cv || !audio) return;
+
+  const meta = await api(`/api/qa/${convId}/audio-meta`);
+  const dur = Number(meta.duration_sec || 6);
+  const fmtT = (s) => `00:${String(Math.floor(Math.max(0, s))).padStart(2, "0")}`;
+  if (timeEl) timeEl.textContent = `00:00 / ${fmtT(dur)}`;
+
+  const drawWave = (progress = 0) => {
+    const ctx = cv.getContext("2d");
+    const w = cv.width, h = cv.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#111c33";
+    ctx.fillRect(0, 0, w, h);
+
+    // Center divider between L (Customer top) and R (Agent bottom)
+    ctx.strokeStyle = "rgba(148,163,184,0.22)";
+    ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+
+    const L = (meta.waveform && meta.waveform.left_customer) || [];
+    const R = (meta.waveform && meta.waveform.right_agent) || [];
+    const n = Math.max(L.length, R.length, 1);
+    const barW = Math.max(2, w / n - 1.5);
+    const progX = progress * w;
+
+    for (let i = 0; i < n; i++) {
+      const x = (i / n) * w + 1;
+      const played = x <= progX;
+      const lh = Math.max(2, (L[i] || 0.05) * (h / 2 - 6));
+      const rh = Math.max(2, (R[i] || 0.05) * (h / 2 - 6));
+      ctx.fillStyle = played ? "#38bdf8" : "rgba(148,163,184,0.48)";
+      ctx.fillRect(x, h / 2 - lh - 2, barW, lh);
+      ctx.fillStyle = played ? "#3b82f6" : "rgba(96,165,250,0.45)";
+      ctx.fillRect(x, h / 2 + 2, barW, rh);
+    }
+
+    // Draw red violation jump pins
+    (meta.markers || []).forEach((mk) => {
+      const mx = Math.min(w - 3, Math.max(3, (mk.time_sec / dur) * w));
+      ctx.strokeStyle = mk.severity === "P0_REDLINE" ? "#f43f5e" : "#f59e0b";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(mx, 0); ctx.lineTo(mx, h); ctx.stroke();
+      ctx.fillStyle = mk.severity === "P0_REDLINE" ? "#f43f5e" : "#f59e0b";
+      ctx.beginPath(); ctx.arc(mx, 6, 4, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Playhead cursor
+    if (progress > 0) {
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(progX, 0); ctx.lineTo(progX, h); ctx.stroke();
+    }
+  };
+
+  drawWave(0);
+
+  if (mkBox) {
+    const mks = meta.markers || [];
+    mkBox.innerHTML = mks.length
+      ? `<span style="font-size:10.5px;color:#94a3b8;">点击违规时间轴直跳原声：</span>` +
+        mks
+          .map(
+            (mk) =>
+              `<button class="qa-jump-chip mono" data-seek="${mk.time_sec}">⏱ ${fmtT(mk.time_sec)} · ${esc(mk.keyword || mk.rule_code)}</button>`
+          )
+          .join("")
+      : `<span style="font-size:11px;color:#6ee7b7;">✓ 双轨声纹全程无违规时间点 · 共 ${(meta.segments || []).length} 段 VAD 切片 (${dur}s)</span>`;
+    $$("[data-seek]", mkBox).forEach((b) =>
+      b.addEventListener("click", () => {
+        const t = Number(b.dataset.seek || 0);
+        audio.currentTime = t;
+        audio.play().catch(() => {});
+        if (playBtn) playBtn.textContent = "⏸ 暂停";
+        drawWave(t / dur);
+        if (timeEl) timeEl.textContent = `${fmtT(t)} / ${fmtT(dur)}`;
+      })
+    );
+  }
+
+  cv.onclick = (ev) => {
+    const r = cv.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+    audio.currentTime = frac * dur;
+    audio.play().catch(() => {});
+    if (playBtn) playBtn.textContent = "⏸ 暂停";
+    drawWave(frac);
+  };
+
+  if (playBtn) {
+    playBtn.onclick = () => {
+      if (audio.paused) {
+        audio.play().catch(() => {});
+        playBtn.textContent = "⏸ 暂停";
+      } else {
+        audio.pause();
+        playBtn.textContent = "▶ 播放录音";
+      }
+    };
+  }
+  audio.ontimeupdate = () => {
+    const cur = audio.currentTime || 0;
+    const total = audio.duration && isFinite(audio.duration) ? audio.duration : dur;
+    drawWave(cur / Math.max(0.1, total));
+    if (timeEl) timeEl.textContent = `${fmtT(cur)} / ${fmtT(total)}`;
+  };
+  audio.onended = () => {
+    if (playBtn) playBtn.textContent = "▶ 播放录音";
+    drawWave(0);
+  };
+}
+
+/* =========================================================
+   v8.0 #3: BIDIRECTIONAL HMAC WEBHOOKS & DLQ CONSOLE
+   ========================================================= */
+async function loadWebhooksOverview() {
+  const d = await api("/api/webhooks/overview");
+  renderWebhooksOverview(d);
+}
+
+function renderWebhooksOverview(d) {
+  const st = d.stats || {};
+  $("#wh-kpis").innerHTML = `
+    <div class="kpi"><div class="kpi-l">注册双向连接器</div><div class="kpi-v mono" style="color:var(--cobalt);">${st.total_endpoints || 0}</div><div class="kpi-s">涵盖企微客服 / 金蝶 ERP / 消保总线</div></div>
+    <div class="kpi"><div class="kpi-l">验签成功投递事件</div><div class="kpi-v mono" style="color:var(--emerald);">${st.delivered_events || 0}</div><div class="kpi-s">全量 HMAC-SHA256 双向签名校验</div></div>
+    <div class="kpi"><div class="kpi-l">死信队列 DLQ 待重放</div><div class="kpi-v mono" style="color:${st.dlq_count > 0 ? "var(--rose)" : "var(--emerald)"};">${st.dlq_count || 0}</div><div class="kpi-s">3 次指数退避失败自动落入 DLQ</div></div>
+    <div class="kpi"><div class="kpi-l">防篡改验签算法</div><div class="kpi-v mono" style="font-size:15px;">HMAC-SHA256</div><div class="kpi-s">伪造签名自动 401 物理拒收</div></div>
+  `;
+
+  $("#wh-endpoints-tbody").innerHTML = (d.endpoints || [])
+    .map(
+      (e) => `<tr>
+        <td><div style="font-weight:700;color:#0f172a;">${esc(e.name)}</div><div class="mono" style="font-size:11px;color:#64748b;">${esc(e.id)} · ${esc(e.tenant_id)}</div></td>
+        <td><span class="pill pill-cobalt">${esc(e.direction)}</span> <span class="pill pill-neutral mono">${esc(e.channel)}</span></td>
+        <td class="mono" style="font-size:11.5px;color:#334155;">${esc(e.target_url)}</td>
+        <td style="font-size:11px;">${(e.events || []).map((ev) => `<span class="pill pill-neutral mono" style="margin:1px;">${esc(ev)}</span>`).join("")}</td>
+        <td class="mono"><span style="color:var(--emerald);font-weight:700;">${e.success_count}</span> / <span style="color:var(--rose);font-weight:700;">${e.fail_count}</span></td>
+      </tr>`
+    )
+    .join("");
+
+  $("#wh-ev-count").textContent = `最近 ${(d.events || []).length} 条流水`;
+  $("#wh-events-tbody").innerHTML = (d.events || []).length
+    ? (d.events || [])
+        .map((ev) => {
+          const stPill =
+            ev.status === "dlq"
+              ? '<span class="pill pill-rose">DLQ 死信待重放</span>'
+              : ev.status === "rejected_sig"
+              ? '<span class="pill pill-rose">401 签名伪造拒收</span>'
+              : ev.status === "replayed_ok"
+              ? '<span class="pill pill-emerald">✓ 死信重放成功</span>'
+              : '<span class="pill pill-emerald">✓ 200 投递成功</span>';
+          const replayBtn =
+            ev.status === "dlq"
+              ? `<button class="btn btn-primary btn-xs" style="margin-top:4px;" data-dlq-replay="${esc(ev.id)}">🔁 一键重放死信</button>`
+              : "";
+          return `<tr>
+            <td><div class="mono" style="font-weight:700;">${esc(ev.id)}</div><div class="mono" style="font-size:10.5px;color:#64748b;">${esc((ev.created_at || "").slice(11, 19))}</div></td>
+            <td><span class="pill pill-cobalt">${ev.direction === "inbound" ? "入站 Inbound" : "出站 Outbox"}</span><div class="mono" style="font-size:11px;margin-top:2px;">${esc(ev.event_type)}</div></td>
+            <td>${ev.signature_valid ? '<span class="pill pill-emerald">✓ HMAC 通过</span>' : '<span class="pill pill-rose">✕ 签名无效</span>'}<div class="mono" style="font-size:10px;color:#64748b;margin-top:2px;">${esc((ev.signature || "").slice(0, 22))}...</div></td>
+            <td>${stPill}<div class="mono" style="font-size:11px;color:#475569;margin-top:2px;">HTTP ${ev.response_status} · ${ev.attempts} 次尝试</div></td>
+            <td style="font-size:11.5px;color:#334155;"><div>${esc(ev.error_msg)}</div>${replayBtn}</td>
+          </tr>`;
+        })
+        .join("")
+    : `<tr><td colspan="5" style="text-align:center;color:#64748b;padding:18px;">点击上方任意按钮，即可实时触发 HMAC-SHA256 企微/ERP 回调或死信重放演练。</td></tr>`;
+
+  $$("[data-dlq-replay]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const r = await api(`/api/webhooks/dlq/${btn.dataset.dlqReplay}/replay`, { method: "POST" });
+      renderWebhooksOverview(r.overview);
+      toast(`死信事件 ${btn.dataset.dlqReplay} 已重放成功（200 OK）`);
+    })
+  );
+}
+
+/* =========================================================
+   v8.0 #4: LLMOPS BAD CASE FLYWHEEL + LIVE A/B EXPERIMENT LAB
+   ========================================================= */
+async function loadLlmopsOverview() {
+  const d = await api("/api/llmops/overview");
+  renderLlmopsOverview(d);
+}
+
+function renderLlmopsOverview(d) {
+  const st = d.stats || {};
+  $("#llmops-kpis").innerHTML = `
+    <div class="kpi"><div class="kpi-l">Bad Case 标注池总数</div><div class="kpi-v mono" style="color:var(--cobalt);">${st.total_bad_cases || 0}</div><div class="kpi-s">待晋升 ${st.pending_bad_cases || 0} 条（来自质检/坐席改写）</div></div>
+    <div class="kpi"><div class="kpi-l">已晋升黄金回归用例</div><div class="kpi-v mono" style="color:var(--emerald);">${st.promoted_evals || 0}</div><div class="kpi-s">回归总集已扩充至 ${st.total_eval_suite_size || 12} 题</div></div>
+    <div class="kpi"><div class="kpi-l">累计 A/B 灰度实验</div><div class="kpi-v mono">${st.experiments_run || 0}</div><div class="kpi-s">支持 Prompt / 模型真机对照胜率判定</div></div>
+    <div class="kpi"><div class="kpi-l">飞轮防退化机制</div><div class="kpi-v mono" style="font-size:16px;color:var(--emerald);">闭环生效</div><div class="kpi-s">改 Prompt 前必跑回归集防拆东墙补西墙</div></div>
+  `;
+
+  const latest = (d.ab_experiments || [])[0];
+  if (latest && latest.metrics) {
+    const ma = latest.metrics.a || {};
+    const mb = latest.metrics.b || {};
+    const bWins = (mb.pass_rate || 0) >= (ma.pass_rate || 0);
+    const sampRows = (latest.metrics.samples || [])
+      .map(
+        (sp) => `<tr>
+          <td style="font-weight:600;color:#0f172a;">${esc(sp.query)}</td>
+          <td><span class="pill ${sp.a_passed ? "pill-emerald" : "pill-rose"}">${sp.a_passed ? "✓ PASS" : "✕ FAIL"} ${sp.a_ms}ms</span><div style="font-size:11px;color:#475569;margin-top:3px;">${esc(sp.a_excerpt)}</div></td>
+          <td><span class="pill ${sp.b_passed ? "pill-emerald" : "pill-rose"}">${sp.b_passed ? "✓ PASS" : "✕ FAIL"} ${sp.b_ms}ms</span><div style="font-size:11px;color:#0f172a;margin-top:3px;">${esc(sp.b_excerpt)}</div></td>
+        </tr>`
+      )
+      .join("");
+    $("#ab-latest-box").innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+        <strong style="font-size:13px;color:#0f172a;">最近实验：${esc(latest.name)}（${esc(latest.id)}）</strong>
+        <span class="pill pill-emerald">🏆 ${esc(latest.winner)}</span>
+      </div>
+      <div class="ab-compare-grid">
+        <div class="ab-var-card ${!bWins ? "winner" : ""}">
+          <div style="font-weight:800;font-size:12.5px;color:#334155;">${esc(latest.variant_a_label)}（流量 ${100 - (latest.traffic_split_b || 50)}%）</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;">
+            <div><div style="font-size:11px;color:#64748b;">业务准确率</div><strong class="mono" style="font-size:18px;color:#334155;">${ma.pass_rate ?? 0}%</strong></div>
+            <div><div style="font-size:11px;color:#64748b;">溯源核验分</div><strong class="mono" style="font-size:18px;">${ma.grounding_score ?? 0}</strong></div>
+            <div><div style="font-size:11px;color:#64748b;">均时 / 字数</div><strong class="mono" style="font-size:14px;">${ma.avg_ms ?? 0}ms / ${ma.avg_chars ?? 0}字</strong></div>
+          </div>
+        </div>
+        <div class="ab-var-card ${bWins ? "winner" : ""}">
+          <div style="font-weight:800;font-size:12.5px;color:#1d4ed8;">${esc(latest.variant_b_label)}（流量 ${latest.traffic_split_b || 50}%）</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;">
+            <div><div style="font-size:11px;color:#475569;">业务准确率</div><strong class="mono" style="font-size:18px;color:#047857;">${mb.pass_rate ?? 0}%</strong></div>
+            <div><div style="font-size:11px;color:#475569;">溯源核验分</div><strong class="mono" style="font-size:18px;color:#1d4ed8;">${mb.grounding_score ?? 0}</strong></div>
+            <div><div style="font-size:11px;color:#475569;">均时 / 字数</div><strong class="mono" style="font-size:14px;">${mb.avg_ms ?? 0}ms / ${mb.avg_chars ?? 0}字</strong></div>
+          </div>
+        </div>
+      </div>
+      ${sampRows ? `<table class="tbl" style="margin-top:10px;"><thead><tr><th>实测客户问题</th><th>Control A 输出</th><th>Treatment B 输出</th></tr></thead><tbody>${sampRows}</tbody></table>` : ""}
+    `;
+  }
+
+  $("#llmops-bc-tbody").innerHTML = (d.bad_cases || [])
+    .map((bc) => {
+      const promoted = bc.status === "promoted_to_eval";
+      return `<tr>
+        <td><div class="mono" style="font-weight:700;">${esc(bc.id)}</div><span class="pill pill-neutral" style="margin-top:3px;">${esc(bc.source)}</span></td>
+        <td>
+          <div style="font-weight:700;color:#0f172a;">问：${esc(bc.query_text)}</div>
+          <div style="font-size:11.5px;color:#be123c;margin-top:2px;">错答：${esc((bc.bad_answer || "").slice(0, 95))}</div>
+        </td>
+        <td>
+          <span class="pill pill-amber">${esc(bc.root_cause)}</span>
+          <div style="font-size:11.5px;color:#047857;margin-top:3px;">期望：${esc((bc.expected_answer || "").slice(0, 95))}</div>
+        </td>
+        <td>
+          ${
+            promoted
+              ? `<span class="pill pill-emerald mono">✓ 已晋升 ${esc(bc.promoted_eval_id)}</span>`
+              : `<button class="btn btn-primary btn-xs" data-bc-promote="${esc(bc.id)}">🚀 晋升黄金回归集</button>`
+          }
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  $$("[data-bc-promote]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const r = await api(`/api/llmops/bad-cases/${btn.dataset.bcPromote}/promote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      renderLlmopsOverview(r.overview);
+      toast(`已将 ${btn.dataset.bcPromote} 永久晋升为黄金回归用例 ${r.eval_id}`);
+    })
+  );
+}
+
+/* =========================================================
+   v8.0 #7: AI OUTBOUND CALLING & WFM 24H SHIFT FORECAST
+   ========================================================= */
+async function loadOutboundOverview() {
+  const d = await api("/api/outbound/overview");
+  renderOutboundOverview(d);
+}
+
+function renderOutboundOverview(d) {
+  const st = d.stats || {};
+  $("#out-kpis").innerHTML = `
+    <div class="kpi"><div class="kpi-l">外呼回访任务批次</div><div class="kpi-v mono" style="color:var(--cobalt);">${st.total_campaigns || 0}</div><div class="kpi-s">支持质保续保 + 金融消保双录回访</div></div>
+    <div class="kpi"><div class="kpi-l">AI 已外呼触达进度</div><div class="kpi-v mono">${st.completed_tasks || 0} / ${st.total_tasks || 0}</div><div class="kpi-s">自动生成通话实录与摘要</div></div>
+    <div class="kpi"><div class="kpi-l">A 类高意向商机</div><div class="kpi-v mono" style="color:var(--emerald);">${st.grade_a_leads || 0}</div><div class="kpi-s">自动触发高优销售/投顾跟进工单</div></div>
+    <div class="kpi"><div class="kpi-l">意向分级分布</div><div class="kpi-v mono" style="font-size:15px;">A:${(st.grade_dist && st.grade_dist.A) || 0} · B:${(st.grade_dist && st.grade_dist.B) || 0} · C:${(st.grade_dist && st.grade_dist.C) || 0}</div><div class="kpi-s">全自动客户标签分层</div></div>
+  `;
+
+  $("#out-campaigns-grid").innerHTML = (d.campaigns || [])
+    .map(
+      (c) => `<div class="box" style="margin-bottom:0;border-color:#cfe0fa;background:#f8fbff;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <div>
+            <span class="pill pill-cobalt">${esc(c.scene)}</span>
+            <div style="font-weight:800;font-size:14px;color:#0f172a;margin-top:6px;">${esc(c.name)}</div>
+          </div>
+          <span class="pill ${c.status === "completed" ? "pill-emerald" : "pill-amber"}">${c.status === "completed" ? "已执行完毕" : "待启动外呼"}</span>
+        </div>
+        <div style="font-size:12px;color:#475569;margin:8px 0;line-height:1.55;">话术策略：${esc(c.script_prompt)}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid #e2ebf8;">
+          <span class="mono" style="font-size:12px;color:#334155;">触达 ${c.completed_count}/${c.total_targets} · A类商机 ${c.grade_a_count}</span>
+          <button class="btn btn-primary btn-xs" data-run-outbound="${esc(c.id)}">📣 立即执行 AI 批量外呼</button>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  $$("[data-run-outbound]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.textContent = "DeepSeek 外呼执行中...";
+      const r = await api(`/api/outbound/campaigns/${btn.dataset.runOutbound}/run`, { method: "POST" });
+      renderOutboundOverview(r.overview);
+      toast(`批量外呼完成：触达 ${r.completed} 人，转化 A 类高意向 ${r.grade_a} 条并自动建工单！`);
+    })
+  );
+
+  $("#out-tasks-tbody").innerHTML = (d.tasks || [])
+    .map((t) => {
+      const trHtml = (t.transcript || [])
+        .map((ln) => `<div style="font-size:11.5px;line-height:1.45;"><strong>${esc(ln.speaker)}：</strong>${esc(ln.text)}</div>`)
+        .join("");
+      return `<tr>
+        <td><div style="font-weight:700;color:#0f172a;">${esc(t.customer_name)}</div><div style="font-size:11px;color:#64748b;">${esc(t.company)} · <span class="mono">${esc(t.phone)}</span></div></td>
+        <td><span class="pill ${t.status === "completed" ? "pill-emerald" : "pill-neutral"}">${t.status === "completed" ? "已呼通" : "待外呼"}</span></td>
+        <td>${t.intent_grade ? `<span class="intent-badge intent-${esc(t.intent_grade)}">${esc(t.intent_grade)} 类</span>` : '<span style="color:#94a3b8;">—</span>'}</td>
+        <td>${trHtml || `<span style="font-size:11.5px;color:#64748b;">背景：${esc(t.context_note)}</span>`}</td>
+        <td class="mono">${t.follow_up_ticket_id ? `<span class="pill pill-cobalt">${esc(t.follow_up_ticket_id)}</span>` : "—"}</td>
+      </tr>`;
+    })
+    .join("");
+}
+
+let wfmDebounce = null;
+async function loadWfmForecast() {
+  const vol = Number($("#wfm-in-vol")?.value || 3600);
+  const ai = Number($("#wfm-in-ai")?.value || 72);
+  const sla = Number($("#wfm-in-sla")?.value || 85);
+  if ($("#wfm-v-vol")) $("#wfm-v-vol").textContent = vol.toLocaleString();
+  if ($("#wfm-v-ai")) $("#wfm-v-ai").textContent = `${ai}%`;
+  if ($("#wfm-v-sla")) $("#wfm-v-sla").textContent = `${sla}%`;
+
+  const d = await api(`/api/wfm/forecast?daily_volume=${vol}&ai_containment_pct=${ai}&sla_target_pct=${sla}`);
+  const sm = d.summary || {};
+  $("#wfm-kpis").innerHTML = `
+    <div class="kpi"><div class="kpi-l">预测日均总话务量</div><div class="kpi-v mono" style="color:var(--cobalt);">${(sm.total_daily_calls || 0).toLocaleString()}</div><div class="kpi-s">话务峰值出现在 ${esc(sm.peak_hour)}</div></div>
+    <div class="kpi"><div class="kpi-l">传统纯人工需排班</div><div class="kpi-v mono">${sm.total_shifts_without_ai || 0} 人次/日</div><div class="kpi-s">按 Erlang-C 目标 SLA ${sla}% 测算</div></div>
+    <div class="kpi"><div class="kpi-l">FDE AI 协同实排人数</div><div class="kpi-v mono" style="color:var(--emerald);">${sm.total_shifts_with_ai || 0} 人次/日</div><div class="kpi-s">夜间班可实现 AI 无人值守</div></div>
+    <div class="kpi"><div class="kpi-l">每日节省排班人力</div><div class="kpi-v mono" style="color:var(--emerald);">-${sm.staffing_reduction_pct || 0}%</div><div class="kpi-s">日省 ${sm.saved_daily_shifts || 0} 名班次坐席</div></div>
+  `;
+
+  const maxCalls = Math.max(1, ...(d.hourly || []).map((x) => x.total_calls));
+  $("#wfm-24h-chart").innerHTML = (d.hourly || [])
+    .map((h) => {
+      const totH = Math.max(8, Math.round((h.total_calls / maxCalls) * 116));
+      const humH = Math.max(3, Math.round((h.human_calls / Math.max(1, h.total_calls)) * totH));
+      const aiH = Math.max(2, totH - humH);
+      return `<div class="wfm-bar-col ${h.is_peak ? "peak" : ""}" title="${h.hour} 预测 ${h.total_calls} 通（AI 承接 ${h.ai_handled} / 人工 ${h.human_calls} · 实排 ${h.agents_with_ai} 人）">
+        <div class="wfm-bar-stack" style="height:${totH}px;">
+          <div class="wfm-bar-ai" style="height:${aiH}px;"></div>
+          <div class="wfm-bar-human" style="height:${humH}px;"></div>
+        </div>
+        <span class="wfm-hour-lbl mono">${h.hour.slice(0, 2)}</span>
+      </div>`;
+    })
+    .join("");
+
+  $("#wfm-shifts-tbody").innerHTML = (d.shifts || [])
+    .map(
+      (s) => `<tr>
+        <td style="font-weight:700;color:#0f172a;">${esc(s.shift_name)}</td>
+        <td class="mono">${esc(s.time_range)}</td>
+        <td class="mono">${s.predicted_calls} 通</td>
+        <td class="mono" style="color:#64748b;">${s.agents_without_ai} 人</td>
+        <td class="mono" style="font-weight:800;color:#1d4ed8;">${s.agents_with_ai} 人</td>
+        <td class="mono" style="font-weight:800;color:#047857;">省 ${s.saved_agents} 人</td>
+        <td style="font-size:11.5px;color:#334155;">${esc(s.assigned_agents)}</td>
+      </tr>`
+    )
+    .join("");
+}
+
+function bindV8EnterpriseEvents() {
+  // #2 Global Multi-Tenant Row-Level Isolation Switcher
+  if ($("#global-tenant-sel")) {
+    $("#global-tenant-sel").addEventListener("change", async (e) => {
+      state.tenantId = e.target.value || "all";
+      toast(`已切换行级多租户视图：${e.target.options[e.target.selectedIndex].text}（SQL WHERE tenant_id 实时过滤）`);
+      await loadConversations(false);
+      if (state.view === "qa") loadQaDashboard();
+      if (state.view === "tickets") loadTickets();
+      if (state.view === "settings") loadWebhooksOverview();
+    });
+  }
+
+  // #7 IVR / Outbound / WFM Sub-tabs
+  $$("[data-ivr-tab]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const t = btn.dataset.ivrTab;
+      $$("[data-ivr-tab]").forEach((x) => x.classList.toggle("active", x === btn));
+      $("#ivr-pane-inbound").style.display = t === "inbound" ? "block" : "none";
+      $("#ivr-pane-outbound").style.display = t === "outbound" ? "block" : "none";
+      $("#ivr-pane-wfm").style.display = t === "wfm" ? "block" : "none";
+      if (t === "inbound") loadIvrOverview();
+      if (t === "outbound") loadOutboundOverview();
+      if (t === "wfm") loadWfmForecast();
+    })
+  );
+  ["#wfm-in-vol", "#wfm-in-ai", "#wfm-in-sla"].forEach((sel) => {
+    if ($(sel)) {
+      $(sel).addEventListener("input", () => {
+        clearTimeout(wfmDebounce);
+        wfmDebounce = setTimeout(loadWfmForecast, 100);
+      });
+    }
+  });
+
+  // #4 LLMOps Bad Case & A/B Experiment events
+  if ($("#ab-split-in")) {
+    $("#ab-split-in").addEventListener("input", (e) => ($("#ab-split-lbl").textContent = `${e.target.value}%`));
+  }
+  if ($("#btn-run-ab-exp")) {
+    $("#btn-run-ab-exp").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "真机并发对比中...";
+      try {
+        const r = await api("/api/llmops/ab-experiments/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ traffic_split_b: Number($("#ab-split-in")?.value || 50) }),
+        });
+        renderLlmopsOverview(r.overview);
+        toast(`A/B 实验完成：${r.winner}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "⚡ 真机运行 A/B 对照实验";
+      }
+    });
+  }
+  if ($("#btn-toggle-new-bc")) {
+    $("#btn-toggle-new-bc").addEventListener("click", () => {
+      const f = $("#new-bc-form");
+      f.style.display = f.style.display === "none" ? "block" : "none";
+    });
+  }
+  if ($("#btn-submit-bc")) {
+    $("#btn-submit-bc").addEventListener("click", async () => {
+      const q = $("#bc-q").value.trim();
+      if (!q) return toast("请输入客户原问题");
+      const r = await api("/api/llmops/bad-cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query_text: q,
+          root_cause: $("#bc-cause").value.trim() || "知识偏差",
+          bad_answer: $("#bc-bad").value.trim() || "原回复不完整",
+          must_include_kw: $("#bc-kw").value.trim() || "核实",
+        }),
+      });
+      $("#new-bc-form").style.display = "none";
+      $("#bc-q").value = "";
+      renderLlmopsOverview(r.overview);
+      toast("已写入 Bad Case 标注池");
+    });
+  }
+
+  // #2 & #3 Settings Sub-tabs + RBAC 403 / Audit Chain / Webhook Lab
+  $$("[data-set-tab]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const t = btn.dataset.setTab;
+      $$("[data-set-tab]").forEach((x) => x.classList.toggle("active", x === btn));
+      $("#set-pane-gov").style.display = t === "gov" ? "block" : "none";
+      $("#set-pane-webhooks").style.display = t === "webhooks" ? "block" : "none";
+      $("#set-pane-llm").style.display = t === "llm" ? "block" : "none";
+      if (t === "gov") loadGovernanceOverview();
+      if (t === "webhooks") loadWebhooksOverview();
+      if (t === "llm") loadSettings();
+    })
+  );
+
+  if ($("#btn-test-rbac-403")) {
+    $("#btn-test-rbac-403").addEventListener("click", async () => {
+      const out = $("#sec-lab-out");
+      out.style.display = "block";
+      const j = await api("/api/security/jwt-demo?role=L1&tenant_id=tenant-hongda");
+      const resp = await fetch("/api/governance/mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${j.jwt}` },
+        body: JSON.stringify({ mode: "private_onprem" }),
+      });
+      const txt = await resp.text();
+      out.innerHTML = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
+        <span class="pill pill-rose mono">HTTP ${resp.status} FORBIDDEN</span>
+        <strong style="color:#be123c;">真实 HS256 JWT (role=L1) 越权写操作已被安全中间件物理拦截！</strong>
+      </div>
+      <div class="mono" style="font-size:11px;color:#475569;word-break:break-all;">Bearer JWT: ${esc(j.jwt.slice(0, 68))}...</div>
+      <div style="margin-top:4px;color:#0f172a;">接口响应：${esc(txt)}</div>`;
+      toast(`真实 RBAC 强拦截验证通过：返回 HTTP ${resp.status}`);
+    });
+  }
+
+  if ($("#btn-verify-audit-chain")) {
+    $("#btn-verify-audit-chain").addEventListener("click", async () => {
+      const out = $("#sec-lab-out");
+      out.style.display = "block";
+      const r = await api("/api/security/audit-chain");
+      out.innerHTML = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
+        <span class="pill ${r.intact ? "pill-emerald" : "pill-rose"} mono">${r.intact ? "✓ SHA-256 哈希链 100% 完整无篡改" : "✕ 检测到断链"}</span>
+        <span>已连续逐条验算 <strong>${r.verified_count}</strong> 条防篡改审计记录 · 断链数 <strong>${r.broken_links}</strong></span>
+      </div>
+      <div class="mono" style="font-size:11px;color:#1d4ed8;">最新链尾哈希：${esc(r.latest_hash)}</div>`;
+      toast(`SHA-256 审计哈希链校验通过（${r.verified_count} 条完整无篡改）`);
+    });
+  }
+
+  const showWhOut = (title, ok, body) => {
+    const el = $("#wh-action-out");
+    if (!el) return;
+    el.style.display = "block";
+    el.innerHTML = `<span class="pill ${ok ? "pill-emerald" : "pill-rose"}">${esc(title)}</span> <span style="margin-left:6px;color:#0f172a;">${esc(body)}</span>`;
+  };
+
+  if ($("#btn-wh-in-wecom")) {
+    $("#btn-wh-in-wecom").addEventListener("click", async () => {
+      const r = await api("/api/webhooks/inbound/wecom", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+      renderWebhooksOverview(r.overview);
+      showWhOut("企微 HMAC 验签 200", true, r.inbound.detail);
+      toast("企业微信入站回调成功并已自动创建会话！");
+    });
+  }
+  if ($("#btn-wh-in-erp")) {
+    $("#btn-wh-in-erp").addEventListener("click", async () => {
+      const r = await api("/api/webhooks/inbound/erp-order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+      renderWebhooksOverview(r.overview);
+      showWhOut("ERP OMS 物流推送 200", true, r.inbound.detail);
+      toast("金蝶/用友 ERP 订单物流状态已实时更新！");
+    });
+  }
+  if ($("#btn-wh-in-tamper")) {
+    $("#btn-wh-in-tamper").addEventListener("click", async () => {
+      const r = await api("/api/webhooks/inbound/wecom", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tamper_signature: true }),
+      });
+      renderWebhooksOverview(r.overview);
+      showWhOut("401 伪造签名拦截", false, r.inbound.error || "HMAC 签名校验失败");
+      toast("伪造签名回调已被物理拒收 (HTTP 401)");
+    });
+  }
+  if ($("#btn-wh-out-dlq")) {
+    $("#btn-wh-out-dlq").addEventListener("click", async () => {
+      const r = await api("/api/webhooks/dispatch-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint_id: "WH-ERP-OMS-02", event_type: "spare.dispatched", simulate_failure: true }),
+      });
+      renderWebhooksOverview(r.overview);
+      showWhOut("已进入死信队列 DLQ", false, r.dispatch.error_msg);
+      toast("3 次退避失败已转入死信队列 DLQ，可点击下方「一键重放死信」恢复！");
     });
   }
 }

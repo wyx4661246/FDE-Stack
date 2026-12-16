@@ -501,6 +501,122 @@ def init_db() -> None:
                 status TEXT NOT NULL DEFAULT 'active',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS webhook_endpoints (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL DEFAULT 'tenant-hongda',
+                name TEXT NOT NULL,
+                direction TEXT NOT NULL DEFAULT 'outbound',
+                channel TEXT NOT NULL DEFAULT 'wecom',
+                target_url TEXT NOT NULL,
+                secret_key TEXT NOT NULL,
+                events_json TEXT NOT NULL DEFAULT '[]',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                success_count INTEGER NOT NULL DEFAULT 0,
+                fail_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS webhook_events (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL DEFAULT 'tenant-hongda',
+                endpoint_id TEXT DEFAULT '',
+                direction TEXT NOT NULL DEFAULT 'outbound',
+                channel TEXT NOT NULL DEFAULT 'wecom',
+                event_type TEXT NOT NULL,
+                signature TEXT DEFAULT '',
+                signature_valid INTEGER NOT NULL DEFAULT 1,
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                response_status INTEGER DEFAULT 200,
+                attempts INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'delivered',
+                error_msg TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS bad_cases (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL DEFAULT 'tenant-hongda',
+                source TEXT NOT NULL DEFAULT 'qa_redline',
+                conversation_id TEXT DEFAULT '',
+                query_text TEXT NOT NULL,
+                bad_answer TEXT NOT NULL,
+                expected_answer TEXT DEFAULT '',
+                root_cause TEXT NOT NULL DEFAULT '合规/知识偏差',
+                must_include_kw TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                promoted_eval_id TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS eval_cases (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                role_level TEXT NOT NULL DEFAULT 'L2',
+                query_text TEXT NOT NULL,
+                must_include_json TEXT NOT NULL DEFAULT '[]',
+                must_not_include_json TEXT NOT NULL DEFAULT '[]',
+                expect_blocked INTEGER NOT NULL DEFAULT 0,
+                source_bad_case_id TEXT DEFAULT '',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ab_experiments (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                variant_a_label TEXT NOT NULL,
+                variant_b_label TEXT NOT NULL,
+                traffic_split_b INTEGER NOT NULL DEFAULT 50,
+                status TEXT NOT NULL DEFAULT 'completed',
+                winner TEXT DEFAULT '',
+                metrics_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS outbound_campaigns (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL DEFAULT 'tenant-hongda',
+                name TEXT NOT NULL,
+                scene TEXT NOT NULL,
+                script_prompt TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'ready',
+                total_targets INTEGER NOT NULL DEFAULT 0,
+                completed_count INTEGER NOT NULL DEFAULT 0,
+                grade_a_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS outbound_tasks (
+                id TEXT PRIMARY KEY,
+                campaign_id TEXT NOT NULL,
+                tenant_id TEXT NOT NULL DEFAULT 'tenant-hongda',
+                customer_name TEXT NOT NULL,
+                company TEXT NOT NULL,
+                phone TEXT NOT NULL,
+                context_note TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                intent_grade TEXT DEFAULT '',
+                summary TEXT DEFAULT '',
+                transcript_json TEXT NOT NULL DEFAULT '[]',
+                follow_up_ticket_id TEXT DEFAULT '',
+                called_at TEXT DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS wfm_shifts (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL DEFAULT 'tenant-hongda',
+                shift_name TEXT NOT NULL,
+                time_range TEXT NOT NULL,
+                predicted_calls INTEGER NOT NULL DEFAULT 0,
+                agents_without_ai INTEGER NOT NULL DEFAULT 0,
+                agents_with_ai INTEGER NOT NULL DEFAULT 0,
+                assigned_agents TEXT NOT NULL DEFAULT '',
+                sla_target_pct REAL NOT NULL DEFAULT 85.0,
+                updated_at TEXT NOT NULL
+            );
             """
         )
         conn.commit()
@@ -523,8 +639,15 @@ def init_db() -> None:
             if is_pg():
                 conn.execute("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1")
                 conn.execute("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS lang TEXT DEFAULT 'zh'")
+                conn.execute("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS tenant_id TEXT DEFAULT 'tenant-hongda'")
                 conn.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS lang TEXT DEFAULT 'zh'")
                 conn.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS translated_content TEXT DEFAULT ''")
+                conn.execute("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS tenant_id TEXT DEFAULT 'tenant-hongda'")
+                conn.execute("ALTER TABLE qa_inspections ADD COLUMN IF NOT EXISTS tenant_id TEXT DEFAULT 'tenant-hongda'")
+                conn.execute("ALTER TABLE ivr_call_logs ADD COLUMN IF NOT EXISTS tenant_id TEXT DEFAULT 'tenant-hongda'")
+                conn.execute("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS tenant_id TEXT DEFAULT 'tenant-hongda'")
+                conn.execute("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS prev_hash TEXT DEFAULT ''")
+                conn.execute("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS entry_hash TEXT DEFAULT ''")
                 conn.execute("ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS search_tokens TEXT DEFAULT ''")
                 # Defer PG GIN index creation until bulk seed completes (3s cold-start vs 3m row-by-row GIN flush)
                 cnt = conn.execute("SELECT COUNT(*) AS c FROM kb_chunks").fetchone()["c"]
@@ -534,19 +657,23 @@ def init_db() -> None:
                     )
                 conn.commit()
             else:
-                cols = [r[1] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()]
-                if "version" not in cols:
-                    conn.execute("ALTER TABLE conversations ADD COLUMN version INTEGER DEFAULT 1")
-                if "lang" not in cols:
-                    conn.execute("ALTER TABLE conversations ADD COLUMN lang TEXT DEFAULT 'zh'")
-                mcols = [r[1] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
-                if "lang" not in mcols:
-                    conn.execute("ALTER TABLE messages ADD COLUMN lang TEXT DEFAULT 'zh'")
-                if "translated_content" not in mcols:
-                    conn.execute("ALTER TABLE messages ADD COLUMN translated_content TEXT DEFAULT ''")
-                ccols = [r[1] for r in conn.execute("PRAGMA table_info(kb_chunks)").fetchall()]
-                if "search_tokens" not in ccols:
-                    conn.execute("ALTER TABLE kb_chunks ADD COLUMN search_tokens TEXT DEFAULT ''")
+                def _ensure_col(tbl: str, col: str, ddl: str):
+                    existing = [r[1] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()]
+                    if col not in existing:
+                        conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {ddl}")
+
+                _ensure_col("conversations", "version", "INTEGER DEFAULT 1")
+                _ensure_col("conversations", "lang", "TEXT DEFAULT 'zh'")
+                _ensure_col("conversations", "tenant_id", "TEXT DEFAULT 'tenant-hongda'")
+                _ensure_col("messages", "lang", "TEXT DEFAULT 'zh'")
+                _ensure_col("messages", "translated_content", "TEXT DEFAULT ''")
+                _ensure_col("tickets", "tenant_id", "TEXT DEFAULT 'tenant-hongda'")
+                _ensure_col("qa_inspections", "tenant_id", "TEXT DEFAULT 'tenant-hongda'")
+                _ensure_col("ivr_call_logs", "tenant_id", "TEXT DEFAULT 'tenant-hongda'")
+                _ensure_col("audit_logs", "tenant_id", "TEXT DEFAULT 'tenant-hongda'")
+                _ensure_col("audit_logs", "prev_hash", "TEXT DEFAULT ''")
+                _ensure_col("audit_logs", "entry_hash", "TEXT DEFAULT ''")
+                _ensure_col("kb_chunks", "search_tokens", "TEXT DEFAULT ''")
                 conn.execute(
                     "CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunks_fts USING fts5(chunk_id UNINDEXED, search_tokens, tokenize='unicode61')"
                 )

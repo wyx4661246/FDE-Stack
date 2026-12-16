@@ -1460,3 +1460,49 @@ button:active { transform: scale(0.985); }
   cursor: pointer;
 }
 .mode-card.active { border-color: #1d4ed8; background: #f5f9ff; box-shadow: 0 6px 20px rgba(29, 78, 216, 0.1); }
+
+/* =========================================================
+   v8.0 DUAL-TRACK AUDIO QA, WFM 24H CHART, WEBHOOK DLQ, LLMOPS
+   ========================================================= */
+.qa-audio-box {
+  background: #0f172a; color: #e2e8f0; border-radius: 12px; padding: 11px 13px;
+  border: 1px solid #1e293b; display: flex; flex-direction: column; gap: 8px;
+}
+.qa-wave-canvas { width: 100%; height: 74px; display: block; border-radius: 8px; background: #111c33; cursor: pointer; }
+.qa-jump-chip {
+  padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(251, 113, 133, 0.5);
+  background: rgba(225, 29, 72, 0.16); color: #fda4af; font-size: 11px; font-weight: 700;
+  cursor: pointer; transition: all 0.14s ease;
+}
+.qa-jump-chip:hover { background: #e11d48; color: #ffffff; }
+
+.wfm-chart-wrap {
+  display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 4px;
+  align-items: end; height: 158px; padding: 14px 10px 6px;
+  background: #f8fbff; border: 1px solid #dce6f5; border-radius: 12px;
+}
+.wfm-bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
+.wfm-bar-stack { width: 100%; display: flex; flex-direction: column; justify-content: flex-end; border-radius: 4px 4px 1px 1px; overflow: hidden; }
+.wfm-bar-human { background: #1d4ed8; width: 100%; }
+.wfm-bar-ai { background: #93c5fd; width: 100%; }
+.wfm-bar-col.peak .wfm-bar-human { background: #d97706; }
+.wfm-hour-lbl { font-size: 9px; color: #64748b; font-weight: 600; }
+
+.intent-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; height: 22px; padding: 0 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 800;
+}
+.intent-A { background: #e6f6ef; color: #047857; border: 1px solid #a7f3d0; }
+.intent-B { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.intent-C { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+.intent-D { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
+
+.ab-compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ab-var-card { background: #f8fbff; border: 1.5px solid #dce6f5; border-radius: 12px; padding: 12px 14px; }
+.ab-var-card.winner { border-color: #1d4ed8; background: #eff6ff; box-shadow: 0 4px 14px rgba(29, 78, 216, 0.1); }
+
+.tenant-bar-pill {
+  margin-top: 8px; padding: 7px 8px; border-radius: 10px;
+  background: #f0f6ff; border: 1px solid #cfe0fa; display: flex; flex-direction: column; gap: 4px;
+}

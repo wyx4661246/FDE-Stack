@@ -381,12 +381,21 @@ def review_qa_inspection(qa_id: str, review_status: str, reviewer: str, comment:
     return {"ok": True, "id": qa_id, "review_status": review_status, "reviewer_name": reviewer, "review_comment": comment}
 
 
-def get_qa_dashboard() -> Dict[str, Any]:
+def get_qa_dashboard(tenant_id: str = "all") -> Dict[str, Any]:
     with get_conn() as conn:
-        total_convs = conn.execute("SELECT COUNT(*) AS c FROM conversations").fetchone()["c"]
-        rows = rows_to_list(
-            conn.execute("SELECT * FROM qa_inspections ORDER BY redline_triggered DESC, total_score ASC, inspected_at DESC").fetchall()
-        )
+        if tenant_id and tenant_id != "all":
+            total_convs = conn.execute("SELECT COUNT(*) AS c FROM conversations WHERE tenant_id = ?", (tenant_id,)).fetchone()["c"]
+            rows = rows_to_list(
+                conn.execute(
+                    "SELECT * FROM qa_inspections WHERE tenant_id = ? ORDER BY redline_triggered DESC, total_score ASC, inspected_at DESC",
+                    (tenant_id,),
+                ).fetchall()
+            )
+        else:
+            total_convs = conn.execute("SELECT COUNT(*) AS c FROM conversations").fetchone()["c"]
+            rows = rows_to_list(
+                conn.execute("SELECT * FROM qa_inspections ORDER BY redline_triggered DESC, total_score ASC, inspected_at DESC").fetchall()
+            )
     items = []
     dim_totals = {"etiquette": [], "accuracy": [], "fcr": [], "compliance": [], "boundary": []}
     for r in rows:

@@ -107,6 +107,37 @@ from .ivr_engine import (
 from .roi_analytics import compute_roi_dashboard
 from .tenant_governance import create_tenant, get_governance_overview, seed_tenants, update_deploy_mode
 from .translator import LANG_LABELS, detect_language, translate_text
+from .security_middleware import (
+    append_chained_audit_log,
+    backfill_tenant_ids,
+    enforce_rbac_guard,
+    infer_tenant_id,
+    issue_jwt_token,
+    resolve_request_security_context,
+    verify_audit_hash_chain,
+)
+from .audio_qa import SIP_GATEWAY_SPEC, build_qa_audio_timeline, synthesize_dual_track_wav
+from .webhook_connector import (
+    dispatch_outbound_webhook,
+    get_webhook_overview,
+    process_inbound_wecom_or_erp,
+    register_webhook_endpoint,
+    replay_dlq_event,
+    seed_webhooks,
+)
+from .llmops_flywheel import (
+    get_llmops_overview,
+    ingest_bad_case,
+    promote_bad_case_to_eval,
+    run_live_ab_experiment,
+    seed_llmops_data,
+)
+from .outbound_wfm import (
+    compute_wfm_forecast,
+    execute_outbound_campaign,
+    get_outbound_overview,
+    seed_outbound_and_wfm,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT_DIR / "web"
@@ -152,6 +183,10 @@ enrich_knowledge_graph_if_needed()
 load_studio_policies()
 seed_routing_rules()
 seed_tenants()
+seed_webhooks()
+seed_llmops_data()
+seed_outbound_and_wfm()
+backfill_tenant_ids()
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -560,9 +595,14 @@ class CsatSubmitReq(BaseModel):
 
 
 @app.get("/api/conversations")
-def list_conversations(folder: Optional[str] = None, channel: Optional[str] = None):
+def list_conversations(request: Request, folder: Optional[str] = None, channel: Optional[str] = None, tenant_id: Optional[str] = None):
+    sec = resolve_request_security_context(request)
+    eff_tenant = (tenant_id or sec.get("tenant_id") or "all").strip()
     with get_conn() as conn:
-        convs = [_hydrate_conv(c) for c in rows_to_list(conn.execute("SELECT * FROM conversations ORDER BY updated_at DESC").fetchall())]
+        if eff_tenant and eff_tenant != "all":
+            convs = [_hydrate_conv(c) for c in rows_to_list(conn.execute("SELECT * FROM conversations WHERE tenant_id = ? ORDER BY updated_at DESC", (eff_tenant,)).fetchall())]
+        else:
+            convs = [_hydrate_conv(c) for c in rows_to_list(conn.execute("SELECT * FROM conversations ORDER BY updated_at DESC").fetchall())]
         counts = {
             "all_open": 0,
             "mine": 0,
@@ -1654,10 +1694,15 @@ class UpdateTicketReq(BaseModel):
 
 
 @app.get("/api/tickets")
-def list_tickets():
+def list_tickets(request: Request, tenant_id: Optional[str] = None):
+    sec = resolve_request_security_context(request)
+    eff_tenant = (tenant_id or sec.get("tenant_id") or "all").strip()
     with get_conn() as conn:
-        items = rows_to_list(conn.execute("SELECT * FROM tickets ORDER BY created_at DESC").fetchall())
-    return {"items": items}
+        if eff_tenant and eff_tenant != "all":
+            items = rows_to_list(conn.execute("SELECT * FROM tickets WHERE tenant_id = ? ORDER BY created_at DESC", (eff_tenant,)).fetchall())
+        else:
+            items = rows_to_list(conn.execute("SELECT * FROM tickets ORDER BY created_at DESC").fetchall())
+    return {"items": items, "tenant_id": eff_tenant}
 
 
 @app.post("/api/tickets")
@@ -1873,7 +1918,8 @@ class StudioPoliciesReq(BaseModel):
 
 
 @app.post("/api/studio/policies")
-def api_save_studio_policies(req: StudioPoliciesReq):
+def api_save_studio_policies(request: Request, req: StudioPoliciesReq):
+    enforce_rbac_guard(request, min_role="L4")
     patch = {}
     if req.guardrails is not None:
         patch["guardrails"] = req.guardrails
@@ -2285,11 +2331,15 @@ class QAReviewReq(BaseModel):
 
 
 @app.get("/api/qa/overview")
-async def api_qa_overview():
-    data = get_qa_dashboard()
+async def api_qa_overview(request: Request, tenant_id: Optional[str] = None):
+    sec = resolve_request_security_context(request)
+    eff_tenant = (tenant_id or sec.get("tenant_id") or "all").strip()
+    data = get_qa_dashboard(tenant_id=eff_tenant)
     if data["inspected_count"] == 0 and data["total_conversations"] > 0:
         await run_batch_qa_inspection()
-        data = get_qa_dashboard()
+        backfill_tenant_ids()
+        data = get_qa_dashboard(tenant_id=eff_tenant)
+    data["tenant_id"] = eff_tenant
     return data
 
 
@@ -2377,13 +2427,15 @@ async def api_ivr_transfer_inbox(call_id: str):
 
 
 @app.post("/api/ivr/rules")
-def api_ivr_upsert_rule(req: UpsertRuleReq):
+def api_ivr_upsert_rule(request: Request, req: UpsertRuleReq):
+    enforce_rbac_guard(request, min_role="L4")
     res = upsert_routing_rule(req.model_dump())
     return {"rule": res, "overview": get_ivr_overview()}
 
 
 @app.patch("/api/ivr/rules/{rule_id}/toggle")
-def api_ivr_toggle_rule(rule_id: str, req: ToggleRuleReq):
+def api_ivr_toggle_rule(request: Request, rule_id: str, req: ToggleRuleReq):
+    enforce_rbac_guard(request, min_role="L4")
     res = toggle_routing_rule(rule_id, req.enabled)
     return {"rule": res, "overview": get_ivr_overview()}
 
@@ -2544,12 +2596,14 @@ def api_governance_overview():
 
 
 @app.post("/api/governance/mode")
-def api_governance_mode(req: DeployModeReq):
+def api_governance_mode(request: Request, req: DeployModeReq):
+    enforce_rbac_guard(request, min_role="L4")
     return update_deploy_mode(req.mode, llm_endpoint=req.llm_endpoint, zero_egress=req.zero_egress)
 
 
 @app.post("/api/governance/tenants")
-def api_governance_create_tenant(req: CreateTenantReq):
+def api_governance_create_tenant(request: Request, req: CreateTenantReq):
+    enforce_rbac_guard(request, min_role="L4")
     return create_tenant(req.model_dump())
 
 
@@ -2565,3 +2619,186 @@ async def api_translate(req: TranslateReq):
         "translated": out,
         "engine": engine,
     }
+
+
+# =========================================================================
+# v8.0 CAPABILITY #1: DUAL-TRACK STEREO AUDIO QA PLAYER & SIP/WEBRTC SPEC
+# =========================================================================
+
+@app.get("/api/qa/{conv_id}/audio-meta")
+def api_qa_audio_meta(conv_id: str):
+    return build_qa_audio_timeline(conv_id)
+
+
+@app.get("/api/qa/{conv_id}/audio.wav")
+def api_qa_audio_wav(conv_id: str):
+    wav_bytes = synthesize_dual_track_wav(conv_id)
+    return Response(content=wav_bytes, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/sip/spec")
+def api_sip_spec():
+    return SIP_GATEWAY_SPEC
+
+
+# =========================================================================
+# v8.0 CAPABILITY #2: REAL JWT/RBAC ENFORCEMENT, TENANT RLS & SHA-256 CHAIN
+# =========================================================================
+
+@app.get("/api/security/jwt-demo")
+def api_security_jwt_demo(role: str = "L1", tenant_id: str = "tenant-hongda"):
+    r = role.upper() if role.upper() in ("L1", "L2", "L3", "L4") else "L1"
+    tok = issue_jwt_token(sub=f"user-{r.lower()}@{tenant_id}", role=r, tenant_id=tenant_id)
+    return {"ok": True, "role": r, "tenant_id": tenant_id, "jwt": tok}
+
+
+@app.get("/api/security/audit-chain")
+def api_security_audit_chain():
+    return verify_audit_hash_chain()
+
+
+# =========================================================================
+# v8.0 CAPABILITY #3: BIDIRECTIONAL HMAC WEBHOOKS (WECOM / ERP) & DLQ
+# =========================================================================
+
+class CreateWebhookReq(BaseModel):
+    name: str
+    direction: str = "outbound"
+    channel: str = "erp_oms"
+    target_url: str = "loopback://custom-sink"
+    events: List[str] = ["message.created", "ticket.created"]
+
+
+class DispatchWebhookReq(BaseModel):
+    endpoint_id: str = "WH-ERP-OMS-02"
+    event_type: str = "spare.dispatched"
+    simulate_failure: bool = False
+    payload: Dict[str, Any] = {"order_no": "ORD-2026-08914", "spare_sku": "SP-FAN-24V-HD", "warehouse": "苏州中心仓"}
+
+
+class InboundWebhookReq(BaseModel):
+    customer_name: Optional[str] = None
+    company: Optional[str] = None
+    content: Optional[str] = None
+    order_no: Optional[str] = None
+    shipping_status: Optional[str] = None
+    tamper_signature: bool = False
+
+
+@app.get("/api/webhooks/overview")
+def api_webhooks_overview(request: Request, tenant_id: Optional[str] = None):
+    sec = resolve_request_security_context(request)
+    eff_tenant = (tenant_id or sec.get("tenant_id") or "all").strip()
+    return get_webhook_overview(eff_tenant)
+
+
+@app.post("/api/webhooks/endpoints")
+def api_webhooks_register(request: Request, req: CreateWebhookReq):
+    sec = enforce_rbac_guard(request, min_role="L4")
+    return register_webhook_endpoint(req.model_dump(), tenant_id=sec["tenant_id"])
+
+
+@app.post("/api/webhooks/dispatch-test")
+async def api_webhooks_dispatch_test(req: DispatchWebhookReq):
+    res = await dispatch_outbound_webhook(req.endpoint_id, req.event_type, req.payload, simulate_failure=req.simulate_failure)
+    return {"dispatch": res, "overview": get_webhook_overview()}
+
+
+@app.post("/api/webhooks/dlq/{event_id}/replay")
+def api_webhooks_dlq_replay(event_id: str):
+    res = replay_dlq_event(event_id)
+    return {"replay": res, "overview": get_webhook_overview()}
+
+
+@app.post("/api/webhooks/inbound/{channel}")
+async def api_webhooks_inbound(channel: str, request: Request, req: InboundWebhookReq):
+    if channel not in ("wecom", "erp-order"):
+        raise HTTPException(status_code=400, detail="Unsupported channel")
+    ch_key = "wecom" if channel == "wecom" else "erp_oms"
+    sig_hdr = request.headers.get("X-Aether-Signature", "")
+    body_dict = {k: v for k, v in req.model_dump().items() if v is not None and k != "tamper_signature"}
+    if req.tamper_signature:
+        res = process_inbound_wecom_or_erp(ch_key, body_dict, signature="sha256=tampered_invalid_signature_000", auto_sign_demo=False)
+    else:
+        res = process_inbound_wecom_or_erp(ch_key, body_dict, signature=sig_hdr, auto_sign_demo=(not bool(sig_hdr)))
+    if res.get("ok") and res.get("conversation_id"):
+        await ws_hub.broadcast_agents({"event": "new_message", "conversation_id": res["conversation_id"], "from": "wecom_webhook"})
+    return {"inbound": res, "overview": get_webhook_overview()}
+
+
+# =========================================================================
+# v8.0 CAPABILITY #4: LLMOPS BAD CASE FLYWHEEL + GOLDEN EVALS + A/B LAB
+# =========================================================================
+
+class IngestBadCaseReq(BaseModel):
+    source: str = "qa_redline"
+    conversation_id: str = ""
+    query_text: str
+    bad_answer: str
+    expected_answer: str = ""
+    root_cause: str = "知识偏差 / 合规待整改"
+    must_include_kw: str = ""
+
+
+class PromoteBadCaseReq(BaseModel):
+    must_include: str = ""
+    must_not_include: str = ""
+
+
+class RunAbReq(BaseModel):
+    name: str = "A/B 灰度实测：60字精简旧 Prompt vs FDE V7 强溯源结构化 Prompt"
+    traffic_split_b: int = 50
+
+
+@app.get("/api/llmops/overview")
+def api_llmops_overview(request: Request, tenant_id: Optional[str] = None):
+    sec = resolve_request_security_context(request)
+    eff_tenant = (tenant_id or sec.get("tenant_id") or "all").strip()
+    return get_llmops_overview(eff_tenant)
+
+
+@app.post("/api/llmops/bad-cases")
+def api_llmops_ingest_bad_case(request: Request, req: IngestBadCaseReq):
+    sec = resolve_request_security_context(request)
+    return ingest_bad_case(req.model_dump(), tenant_id=sec["tenant_id"])
+
+
+@app.post("/api/llmops/bad-cases/{bc_id}/promote")
+def api_llmops_promote(bc_id: str, req: PromoteBadCaseReq):
+    return promote_bad_case_to_eval(bc_id, must_include=req.must_include, must_not_include=req.must_not_include)
+
+
+@app.post("/api/llmops/ab-experiments/run")
+async def api_llmops_run_ab(req: RunAbReq):
+    return await run_live_ab_experiment(name=req.name, traffic_split_b=req.traffic_split_b)
+
+
+# =========================================================================
+# v8.0 CAPABILITY #7: AI OUTBOUND CALLING & WFM 24H TRAFFIC/SHIFT FORECAST
+# =========================================================================
+
+@app.get("/api/outbound/overview")
+def api_outbound_overview(request: Request, tenant_id: Optional[str] = None):
+    sec = resolve_request_security_context(request)
+    eff_tenant = (tenant_id or sec.get("tenant_id") or "all").strip()
+    return get_outbound_overview(eff_tenant)
+
+
+@app.post("/api/outbound/campaigns/{campaign_id}/run")
+async def api_outbound_run(campaign_id: str):
+    return await execute_outbound_campaign(campaign_id)
+
+
+@app.get("/api/wfm/forecast")
+def api_wfm_forecast(
+    daily_volume: int = 3600,
+    ai_containment_pct: float = 72.0,
+    sla_target_pct: float = 85.0,
+    aht_sec: int = 240,
+):
+    return compute_wfm_forecast(
+        daily_volume=max(200, min(100000, daily_volume)),
+        ai_containment_pct=max(10.0, min(95.0, ai_containment_pct)),
+        sla_target_pct=max(60.0, min(99.0, sla_target_pct)),
+        aht_sec=max(90, min(900, aht_sec)),
+    )

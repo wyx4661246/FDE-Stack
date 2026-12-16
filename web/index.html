@@ -83,6 +83,16 @@
               <span class="ws-badge" id="ws-status"><span class="ws-dot"></span>在线</span>
             </div>
 
+            <div class="tenant-bar-pill">
+              <div style="font-size:10.5px;font-weight:800;color:#1d4ed8;">🏢 多租户行级隔离 (RLS)</div>
+              <select class="sel-clean" id="global-tenant-sel" style="width:100%;height:28px;font-size:11.5px;background:#ffffff;">
+                <option value="all">全局超管（全部租户）</option>
+                <option value="tenant-hongda">宏达机电制造集团</option>
+                <option value="tenant-huatai">华泰普惠金融科技</option>
+                <option value="tenant-global">Aether Global EU</option>
+              </select>
+            </div>
+
             <div>
               <div class="folder-group-title">会话分组</div>
               <button class="folder-btn active" data-folder="all_open">
@@ -519,7 +529,54 @@
               </table>
             </div>
           </div>
+          </div> <!-- /set-pane-gov -->
 
+          <!-- SUB-TAB 2: BIDIRECTIONAL HMAC WEBHOOKS & DLQ -->
+          <div id="set-pane-webhooks" style="display:none;">
+            <div class="kpi-grid" id="wh-kpis"></div>
+
+            <div class="box" style="border-color:var(--cobalt-border);background:linear-gradient(180deg,#f7faff 0%,#ffffff 100%);">
+              <div class="box-head">
+                <div>
+                  <div class="box-title" style="color:var(--cobalt);">企微客服 / 金蝶 ERP 双向 HMAC-SHA256 Webhook 真机演练台</div>
+                  <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">支持真实 HMAC-SHA256 签名校验（篡改签名直接 401 拒收）、出站 3 次指数退避重试、失败落入死信队列 DLQ 并支持一键幂等重放。</div>
+                </div>
+                <span class="pill pill-cobalt mono">X-Aether-Signature: sha256=...</span>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                <button class="btn btn-primary btn-xs" id="btn-wh-in-wecom">💬 触发企微客服 HMAC 入站回调（真实建会话）</button>
+                <button class="btn btn-ghost btn-xs" id="btn-wh-in-erp">📦 触发金蝶 ERP 物流变更回调（真实改订单）</button>
+                <button class="btn btn-ghost btn-xs" id="btn-wh-in-tamper">🚫 模拟伪造签名攻击（实测 401 拒收）</button>
+                <button class="btn btn-amber btn-xs" id="btn-wh-out-dlq">💥 模拟下游 503 故障 → 3次退避入死信 DLQ</button>
+              </div>
+              <div id="wh-action-out" style="display:none;background:#ffffff;border:1px solid #dce6f5;border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.6;"></div>
+            </div>
+
+            <div class="box">
+              <div class="box-head">
+                <div class="box-title">已注册双向连接器端点（PostgreSQL webhook_endpoints）</div>
+                <span class="pill pill-emerald">HMAC 密钥独立隔离</span>
+              </div>
+              <table class="tbl">
+                <thead><tr><th>端点编号 / 名称</th><th>方向 / 渠道</th><th>目标地址</th><th>订阅事件</th><th>成功 / 失败</th></tr></thead>
+                <tbody id="wh-endpoints-tbody"></tbody>
+              </table>
+            </div>
+
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title">实时 Webhook 投递流水 &amp; 死信队列 DLQ（支持一键重放）</div>
+                <span class="pill pill-neutral" id="wh-ev-count">实时记录</span>
+              </div>
+              <table class="tbl">
+                <thead><tr><th>事件 ID / 时间</th><th>方向 / 事件</th><th>签名校验</th><th>状态 / 重试次数</th><th>详情与操作</th></tr></thead>
+                <tbody id="wh-events-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SUB-TAB 3: LLM ROUTER, CANNED MACROS & EMBED SCRIPT -->
+          <div id="set-pane-llm" style="display:none;">
           <div class="split-2">
             <div class="box" style="margin-bottom:0;">
               <div class="box-head"><div class="box-title" id="struct-box-title">跨页表格结构化还原（现行生效报价表）</div><span class="pill pill-cobalt">JSON/SQL 查表</span></div>
@@ -629,22 +686,40 @@
       </section>
 
       <!-- =========================================================
-           VIEW 3C: VISUAL IVR VOICE ROUTER & ACD ROUTING ENGINE
+           VIEW 3C: FULL-STACK VOICE CENTER (IVR + OUTBOUND AI + WFM)
            ========================================================= -->
       <section class="view-pane" id="view-ivr">
         <div class="page-scroll">
           <div class="page-head">
             <div>
-              <div class="page-h1">可视化 IVR 智能语音导航 &amp; 全渠道 ACD 路由规则引擎</div>
-              <div class="page-sub">对标天润/容联/讯飞全栈联络中心语音入口：支持 VIP 免排队直通、按键 DTMF + 自然语音直达跳过菜单、30 秒高峰溢出回呼、挂机短信与一键弹屏转坐席。</div>
+              <div class="page-h1">全栈语音与班组中心：呼入 IVR · 主动 AI 外呼 · WFM 智能排班</div>
+              <div class="page-sub">打通呼入导航与 SIP/WebRTC 网关桥接、主动 AI 批量外呼意向评级（A/B/C/D）及 24 小时 Erlang-C 话务预测智能排班。</div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-ghost" id="btn-ivr-refresh">↻ 刷新路由状态</button>
+              <button class="btn btn-ghost" id="btn-ivr-refresh">↻ 刷新数据</button>
               <button class="btn btn-primary" id="btn-ivr-new-rule">+ 新增智能路由规则</button>
             </div>
           </div>
 
+          <div class="sub-tab-bar">
+            <button class="sub-tab-btn active" data-ivr-tab="inbound">📞 呼入 IVR 导航与 ACD 路由</button>
+            <button class="sub-tab-btn" data-ivr-tab="outbound">📣 AI 主动批量外呼与意向分级</button>
+            <button class="sub-tab-btn" data-ivr-tab="wfm">📅 WFM 24 小时话务预测与排班</button>
+          </div>
+
+          <div id="ivr-pane-inbound">
           <div class="kpi-grid" id="ivr-kpis"></div>
+
+          <!-- SIP / WebRTC Carrier Gateway Bridge Spec Bar -->
+          <div class="box" style="padding:11px 15px;margin-bottom:14px;background:#f8fbff;border-color:#cfe0fa;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div style="font-size:12px;color:#0f172a;">
+                <strong style="color:#1d4ed8;">📡 电信级 SIP / WebRTC 媒体网关协议层：</strong>
+                <span>SIP over TLS 1.3 + SRTP · 支持对接阿里云 CCC / FreeSWITCH SBC / 火山 RTC · Silero-VAD v5 (250ms 打断) · 双声道独立录轨 WAV 归档</span>
+              </div>
+              <span class="pill pill-emerald mono">RTP / Opus 16kHz 架构就绪</span>
+            </div>
+          </div>
 
           <!-- 6-Node Visual IVR Flow Map -->
           <div class="box" style="margin-bottom:14px;">
@@ -733,6 +808,53 @@
               <tbody id="ivr-rules-tbody"></tbody>
             </table>
           </div>
+          </div> <!-- /ivr-pane-inbound -->
+
+          <!-- TAB B: OUTBOUND AI CALLING & A/B/C/D INTENT GRADING -->
+          <div id="ivr-pane-outbound" style="display:none;">
+            <div class="kpi-grid" id="out-kpis"></div>
+            <div class="split-2" style="margin-bottom:14px;" id="out-campaigns-grid"></div>
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title">AI 外呼明细实录、意向分级 (A/B/C/D) 与商机工单自动转派</div>
+                <span class="pill pill-cobalt">A 类高意向自动建销售跟进工单</span>
+              </div>
+              <table class="tbl">
+                <thead><tr><th>任务 / 客户</th><th>外呼状态</th><th>意向等级</th><th>AI 外呼双轮实录与摘要</th><th>联动工单</th></tr></thead>
+                <tbody id="out-tasks-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB C: WFM 24H TRAFFIC FORECAST & SHIFT SCHEDULER -->
+          <div id="ivr-pane-wfm" style="display:none;">
+            <div class="kpi-grid" id="wfm-kpis"></div>
+            <div class="box" style="border-color:var(--cobalt-border);background:linear-gradient(180deg,#f7faff 0%,#ffffff 100%);">
+              <div class="box-head">
+                <div>
+                  <div class="box-title" style="color:var(--cobalt);">24 小时全渠道话务潮汐预测 &amp; AI 削峰排班模型（Erlang-C）</div>
+                  <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">浅蓝=智宝 AI 自助拦截承接量，深蓝/琥珀=需人工坐席承接量（琥珀为早午高峰时段）。拖动参数实时重算四班次排班人数并落盘 PostgreSQL。</div>
+                </div>
+                <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+                  <label style="font-size:12px;font-weight:700;color:#334155;">日均话务 <span class="mono" id="wfm-v-vol" style="color:#1d4ed8;">3,600</span> <input type="range" id="wfm-in-vol" min="1000" max="20000" step="200" value="3600" style="width:96px;vertical-align:middle;" /></label>
+                  <label style="font-size:12px;font-weight:700;color:#334155;">AI 拦截 <span class="mono" id="wfm-v-ai" style="color:#1d4ed8;">72%</span> <input type="range" id="wfm-in-ai" min="30" max="90" step="2" value="72" style="width:82px;vertical-align:middle;" /></label>
+                  <label style="font-size:12px;font-weight:700;color:#334155;">目标 SLA <span class="mono" id="wfm-v-sla" style="color:#1d4ed8;">85%</span> <input type="range" id="wfm-in-sla" min="70" max="95" step="5" value="85" style="width:72px;vertical-align:middle;" /></label>
+                </div>
+              </div>
+              <div class="wfm-chart-wrap" id="wfm-24h-chart"></div>
+            </div>
+
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title">智能四班次排班建议表（对比传统纯人工 vs FDE-Stack 协同排班）</div>
+                <span class="pill pill-emerald">已实时同步写入 wfm_shifts 表</span>
+              </div>
+              <table class="tbl">
+                <thead><tr><th>班次名称</th><th>时段</th><th>预测话务量</th><th>纯人工需排班</th><th>FDE AI 协同实排</th><th>单班节省编制</th><th>值班人员配置</th></tr></thead>
+                <tbody id="wfm-shifts-tbody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -755,6 +877,7 @@
 
           <div class="sub-tab-bar">
             <button class="sub-tab-btn active" data-an-tab="roi">📊 老板视角 · 经营价值 ROI 驾驶舱</button>
+            <button class="sub-tab-btn" data-an-tab="llmops">🧪 LLMOps Bad Case 飞轮 &amp; A/B 灰度实验台</button>
             <button class="sub-tab-btn" data-an-tab="sre">⚡ SRE 架构韧性、高并发压测与 Evals 门禁</button>
           </div>
 
@@ -814,7 +937,54 @@
             </div>
           </div>
 
-          <!-- TAB B: SRE CHAOS LAB, LOAD TESTER, WATERFALL & EVALS -->
+          <!-- TAB B-NEW: LLMOPS BAD CASE FLYWHEEL & LIVE A/B EXPERIMENT LAB -->
+          <div id="an-pane-llmops" style="display:none;">
+            <div class="kpi-grid" id="llmops-kpis"></div>
+
+            <!-- Live Prompt / Model A/B Experiment Lab -->
+            <div class="box" style="border-color:var(--cobalt-border);background:linear-gradient(180deg,#f7faff 0%,#ffffff 100%);">
+              <div class="box-head">
+                <div>
+                  <div class="box-title" style="color:var(--cobalt);">Prompt / 模型灰度 A/B 对照实验台（真机 DeepSeek 并发实测）</div>
+                  <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">对比 Control A（无图谱精简旧 Prompt）与 Treatment B（FDE V7 GraphRAG + 结构化强溯源 Prompt），实测准确率、耗时、溯源分并判定胜出版本。</div>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <span style="font-size:12px;font-weight:700;color:#334155;">B 组灰度 <span class="mono" id="ab-split-lbl" style="color:#1d4ed8;">50%</span></span>
+                  <input type="range" id="ab-split-in" min="10" max="90" step="10" value="50" style="width:90px;" />
+                  <button class="btn btn-primary btn-xs" id="btn-run-ab-exp">⚡ 真机运行 A/B 对照实验</button>
+                </div>
+              </div>
+              <div id="ab-latest-box"></div>
+            </div>
+
+            <!-- Bad Case Auto-Ingestion Pool & Golden Eval Promotion -->
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div>
+                  <div class="box-title">Bad Case 持续回流标注池 → 一键晋升黄金回归评测集（防改 Prompt 拆东墙补西墙）</div>
+                  <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">质检红线告警、坐席改写草稿或人工标注的错题自动沉淀于此，点击「晋升回归集」即可永久纳入 `eval_cases` 回归守卫。</div>
+                </div>
+                <button class="btn btn-ghost btn-xs" id="btn-toggle-new-bc">+ 手动标注 Bad Case</button>
+              </div>
+              <div id="new-bc-form" style="display:none;background:#f8fbff;border:1px solid #dce6f5;border-radius:10px;padding:10px;margin-bottom:10px;">
+                <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:8px;">
+                  <input class="f-input" id="bc-q" placeholder="客户原问题（如：设备断电多久能碰母线？）" />
+                  <input class="f-input" id="bc-cause" placeholder="根因分类（如：检索漏召回 / 消保红线）" />
+                  <input class="f-input" id="bc-bad" placeholder="当时错误回答摘要..." />
+                  <input class="f-input" id="bc-kw" placeholder="回归必含关键词（逗号分隔，如：10, 36V）" />
+                </div>
+                <div style="margin-top:8px;display:flex;justify-content:flex-end;">
+                  <button class="btn btn-primary btn-xs" id="btn-submit-bc">保存入 Bad Case 池</button>
+                </div>
+              </div>
+              <table class="tbl">
+                <thead><tr><th>编号 / 来源</th><th>客户问题与错答摘录</th><th>根因诊断与期望标准</th><th>状态 / 飞轮动作</th></tr></thead>
+                <tbody id="llmops-bc-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB C: SRE CHAOS LAB, LOAD TESTER, WATERFALL & EVALS -->
           <div id="an-pane-sre" style="display:none;">
           <div class="kpi-grid" id="an-kpis"></div>
 
@@ -1047,9 +1217,31 @@
         <div class="page-scroll">
           <div class="page-head">
             <div>
-              <div class="page-h1">SaaS / 私有化双形态治理台 · 模型路由与生产部署</div>
-              <div class="page-sub">统一代码底座支持 SaaS 多租户弹性隔离与金融/政企私有化内网零出境双形态交付；同时管理大模型通道、快捷话术库与官网嵌入脚本。</div>
+              <div class="page-h1">治理与集成中心：双形态多租户 · RBAC 审计链 · 企微/ERP 双向 Webhook</div>
+              <div class="page-sub">统一代码底座支持 SaaS 多租户行级隔离与私有化零出境部署，内置真实 JWT/RBAC 强鉴权、SHA-256 防篡改审计链与 HMAC 双向 Webhook + 死信重放队列。</div>
             </div>
+          </div>
+
+          <div class="sub-tab-bar">
+            <button class="sub-tab-btn active" data-set-tab="gov">🏛️ 双形态治理与 JWT/RBAC 安全</button>
+            <button class="sub-tab-btn" data-set-tab="webhooks">🔗 企微/ERP 双向 Webhook 与死信队列 (DLQ)</button>
+            <button class="sub-tab-btn" data-set-tab="llm">⚙️ 大模型通道、快捷话术与嵌入脚本</button>
+          </div>
+
+          <div id="set-pane-gov">
+          <!-- REAL JWT/RBAC ENFORCEMENT & SHA-256 TAMPER-EVIDENT AUDIT CHAIN LAB -->
+          <div class="box" style="border-color:#bfdbfe;background:#f8fbff;margin-bottom:14px;">
+            <div class="box-head">
+              <div>
+                <div class="box-title" style="color:var(--cobalt);">全接口 JWT/RBAC 403 强鉴权 &amp; SHA-256 防篡改审计哈希链实测台</div>
+                <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">真正对管理写接口强制执行 HS256 JWT / 角色校验，每次越权拦截与关键操作均按 SHA-256 哈希链落盘防篡改。</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-ghost btn-xs" id="btn-test-rbac-403">🔒 实测：L1 签发 JWT 越权调用被 403 拦截</button>
+                <button class="btn btn-primary btn-xs" id="btn-verify-audit-chain">🛡️ 校验全库 SHA-256 审计哈希链</button>
+              </div>
+            </div>
+            <div id="sec-lab-out" style="display:none;background:#ffffff;border:1px solid #dce6f5;border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.6;"></div>
           </div>
 
           <!-- DUAL-MODE SAAS VS PRIVATE DEPLOYMENT GOVERNANCE -->
@@ -1122,7 +1314,54 @@
               </div>
             </div>
           </div>
+          </div> <!-- /set-pane-gov -->
 
+          <!-- SUB-TAB 2: BIDIRECTIONAL HMAC WEBHOOKS & DLQ -->
+          <div id="set-pane-webhooks" style="display:none;">
+            <div class="kpi-grid" id="wh-kpis"></div>
+
+            <div class="box" style="border-color:var(--cobalt-border);background:linear-gradient(180deg,#f7faff 0%,#ffffff 100%);">
+              <div class="box-head">
+                <div>
+                  <div class="box-title" style="color:var(--cobalt);">企微客服 / 金蝶 ERP 双向 HMAC-SHA256 Webhook 真机演练台</div>
+                  <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">支持真实 HMAC-SHA256 签名校验（篡改签名直接 401 拒收）、出站 3 次指数退避重试、失败落入死信队列 DLQ 并支持一键幂等重放。</div>
+                </div>
+                <span class="pill pill-cobalt mono">X-Aether-Signature: sha256=...</span>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                <button class="btn btn-primary btn-xs" id="btn-wh-in-wecom">💬 触发企微客服 HMAC 入站回调（真实建会话）</button>
+                <button class="btn btn-ghost btn-xs" id="btn-wh-in-erp">📦 触发金蝶 ERP 物流变更回调（真实改订单）</button>
+                <button class="btn btn-ghost btn-xs" id="btn-wh-in-tamper">🚫 模拟伪造签名攻击（实测 401 拒收）</button>
+                <button class="btn btn-amber btn-xs" id="btn-wh-out-dlq">💥 模拟下游 503 故障 → 3次退避入死信 DLQ</button>
+              </div>
+              <div id="wh-action-out" style="display:none;background:#ffffff;border:1px solid #dce6f5;border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.6;"></div>
+            </div>
+
+            <div class="box">
+              <div class="box-head">
+                <div class="box-title">已注册双向连接器端点（PostgreSQL webhook_endpoints）</div>
+                <span class="pill pill-emerald">HMAC 密钥独立隔离</span>
+              </div>
+              <table class="tbl">
+                <thead><tr><th>端点编号 / 名称</th><th>方向 / 渠道</th><th>目标地址</th><th>订阅事件</th><th>成功 / 失败</th></tr></thead>
+                <tbody id="wh-endpoints-tbody"></tbody>
+              </table>
+            </div>
+
+            <div class="box" style="margin-bottom:0;">
+              <div class="box-head">
+                <div class="box-title">实时 Webhook 投递流水 &amp; 死信队列 DLQ（支持一键重放）</div>
+                <span class="pill pill-neutral" id="wh-ev-count">实时记录</span>
+              </div>
+              <table class="tbl">
+                <thead><tr><th>事件 ID / 时间</th><th>方向 / 事件</th><th>签名校验</th><th>状态 / 重试次数</th><th>详情与操作</th></tr></thead>
+                <tbody id="wh-events-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SUB-TAB 3: LLM ROUTER, CANNED MACROS & EMBED SCRIPT -->
+          <div id="set-pane-llm" style="display:none;">
           <div class="split-2">
             <div class="box">
               <div class="box-head"><div class="box-title">大模型推理通道配置</div><span class="pill pill-cobalt" id="set-key-pill">确定性引擎就绪</span></div>
@@ -1152,6 +1391,7 @@
               </div>
             </div>
           </div>
+          </div> <!-- /set-pane-llm -->
         </div>
       </section>
     </div>
