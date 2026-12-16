@@ -529,54 +529,7 @@
               </table>
             </div>
           </div>
-          </div> <!-- /set-pane-gov -->
 
-          <!-- SUB-TAB 2: BIDIRECTIONAL HMAC WEBHOOKS & DLQ -->
-          <div id="set-pane-webhooks" style="display:none;">
-            <div class="kpi-grid" id="wh-kpis"></div>
-
-            <div class="box" style="border-color:var(--cobalt-border);background:linear-gradient(180deg,#f7faff 0%,#ffffff 100%);">
-              <div class="box-head">
-                <div>
-                  <div class="box-title" style="color:var(--cobalt);">企微客服 / 金蝶 ERP 双向 HMAC-SHA256 Webhook 真机演练台</div>
-                  <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">支持真实 HMAC-SHA256 签名校验（篡改签名直接 401 拒收）、出站 3 次指数退避重试、失败落入死信队列 DLQ 并支持一键幂等重放。</div>
-                </div>
-                <span class="pill pill-cobalt mono">X-Aether-Signature: sha256=...</span>
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-                <button class="btn btn-primary btn-xs" id="btn-wh-in-wecom">💬 触发企微客服 HMAC 入站回调（真实建会话）</button>
-                <button class="btn btn-ghost btn-xs" id="btn-wh-in-erp">📦 触发金蝶 ERP 物流变更回调（真实改订单）</button>
-                <button class="btn btn-ghost btn-xs" id="btn-wh-in-tamper">🚫 模拟伪造签名攻击（实测 401 拒收）</button>
-                <button class="btn btn-amber btn-xs" id="btn-wh-out-dlq">💥 模拟下游 503 故障 → 3次退避入死信 DLQ</button>
-              </div>
-              <div id="wh-action-out" style="display:none;background:#ffffff;border:1px solid #dce6f5;border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.6;"></div>
-            </div>
-
-            <div class="box">
-              <div class="box-head">
-                <div class="box-title">已注册双向连接器端点（PostgreSQL webhook_endpoints）</div>
-                <span class="pill pill-emerald">HMAC 密钥独立隔离</span>
-              </div>
-              <table class="tbl">
-                <thead><tr><th>端点编号 / 名称</th><th>方向 / 渠道</th><th>目标地址</th><th>订阅事件</th><th>成功 / 失败</th></tr></thead>
-                <tbody id="wh-endpoints-tbody"></tbody>
-              </table>
-            </div>
-
-            <div class="box" style="margin-bottom:0;">
-              <div class="box-head">
-                <div class="box-title">实时 Webhook 投递流水 &amp; 死信队列 DLQ（支持一键重放）</div>
-                <span class="pill pill-neutral" id="wh-ev-count">实时记录</span>
-              </div>
-              <table class="tbl">
-                <thead><tr><th>事件 ID / 时间</th><th>方向 / 事件</th><th>签名校验</th><th>状态 / 重试次数</th><th>详情与操作</th></tr></thead>
-                <tbody id="wh-events-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- SUB-TAB 3: LLM ROUTER, CANNED MACROS & EMBED SCRIPT -->
-          <div id="set-pane-llm" style="display:none;">
           <div class="split-2">
             <div class="box" style="margin-bottom:0;">
               <div class="box-head"><div class="box-title" id="struct-box-title">跨页表格结构化还原（现行生效报价表）</div><span class="pill pill-cobalt">JSON/SQL 查表</span></div>
