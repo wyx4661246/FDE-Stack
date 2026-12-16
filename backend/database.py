@@ -617,6 +617,16 @@ def init_db() -> None:
                 sla_target_pct REAL NOT NULL DEFAULT 85.0,
                 updated_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS llm_response_cache (
+                cache_key TEXT PRIMARY KEY,
+                model_name TEXT NOT NULL,
+                route_tag TEXT DEFAULT '',
+                response_text TEXT NOT NULL,
+                hit_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                last_hit_at TEXT NOT NULL
+            );
             """
         )
         conn.commit()

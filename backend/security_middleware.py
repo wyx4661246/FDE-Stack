@@ -50,7 +50,48 @@ def _b64u_dec(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + pad)
 
 
-def issue_jwt_token(sub: str, role: str = "L4", tenant_id: str = "all", ttl_sec: int = 86400) -> str:
+DEMO_ROLE_PROFILES: Dict[str, Dict[str, str]] = {
+    "L4": {
+        "id": "agent-wang",
+        "username": "demo_l4_wang",
+        "display_name": "王工 · 客服产研总监",
+        "title": "L4 全权限管理（演示沙盒保护）",
+        "avatar_text": "王",
+        "avatar_color": "#1d4ed8",
+        "role": "L4",
+        "tenant_id": "all",
+    },
+    "L2": {
+        "id": "agent-chen",
+        "username": "demo_l2_chen",
+        "display_name": "陈晓 · 业务坐席专员",
+        "title": "L2 一线坐席（改策略/路由真实触发 403）",
+        "avatar_text": "陈",
+        "avatar_color": "#059669",
+        "role": "L2",
+        "tenant_id": "tenant-hongda",
+    },
+    "L1": {
+        "id": "agent-zhao",
+        "username": "demo_l1_zhao",
+        "display_name": "小赵 · 新入职实习生",
+        "title": "L1 受限分区（仅公开资料 · 越权全拦截）",
+        "avatar_text": "赵",
+        "avatar_color": "#d97706",
+        "role": "L1",
+        "tenant_id": "tenant-hongda",
+    },
+}
+
+
+def issue_jwt_token(
+    sub: str,
+    role: str = "L4",
+    tenant_id: str = "all",
+    ttl_sec: int = 86400,
+    is_demo: bool = True,
+    display_name: str = "",
+) -> str:
     header = _b64u(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
     payload = _b64u(
         json.dumps(
@@ -58,6 +99,8 @@ def issue_jwt_token(sub: str, role: str = "L4", tenant_id: str = "all", ttl_sec:
                 "sub": sub,
                 "role": role,
                 "tenant_id": tenant_id,
+                "is_demo": bool(is_demo),
+                "display_name": display_name or sub,
                 "iat": int(time.time()),
                 "exp": int(time.time()) + ttl_sec,
             },
@@ -87,34 +130,60 @@ def verify_jwt_token(token: str) -> Optional[Dict[str, Any]]:
 
 def resolve_request_security_context(request: Request) -> Dict[str, Any]:
     """
-    Resolves verified JWT Bearer token or explicit X-Demo-Role / X-Tenant-ID headers.
-    Keeps smooth demo access (defaults to L4 / all when unauthenticated demo UI opens)
-    while enforcing real HTTP 403 whenever a lower-privilege token/header attempts admin mutations!
+    Resolves verified JWT Bearer token, HttpOnly fde_session JWT cookie, or explicit X-Demo-Role / X-Tenant-ID headers.
+    Priority: Authorization Bearer > X-Demo-Role > fde_session Cookie > default demo L4 for direct API tooling.
     """
     auth = request.headers.get("Authorization", "")
     explicit_role = request.headers.get("X-Demo-Role", "").strip().upper()
     explicit_tenant = request.headers.get("X-Tenant-ID", "").strip()
+    cookie_tok = (request.cookies.get("fde_session") or "").strip()
 
     if auth.lower().startswith("bearer "):
         claims = verify_jwt_token(auth[7:].strip())
         if not claims:
-            return {"valid": False, "error": "Invalid or expired JWT signature", "sub": "anonymous", "role": "L1", "tenant_id": "tenant-hongda", "auth_type": "jwt_invalid"}
+            return {"valid": False, "error": "Invalid or expired JWT signature", "sub": "anonymous", "role": "L1", "tenant_id": "tenant-hongda", "is_demo": True, "auth_type": "jwt_invalid"}
         return {
             "valid": True,
             "sub": claims.get("sub", "jwt-user"),
+            "display_name": claims.get("display_name", claims.get("sub", "jwt-user")),
             "role": claims.get("role", "L2"),
             "tenant_id": explicit_tenant or claims.get("tenant_id", "all"),
+            "is_demo": bool(claims.get("is_demo", True)),
             "auth_type": "jwt_hs256",
         }
 
-    role = explicit_role if explicit_role in ROLE_RANK else "L4"
-    tenant_id = explicit_tenant or "all"
+    if explicit_role in ROLE_RANK:
+        return {
+            "valid": True,
+            "sub": f"session-{explicit_role.lower()}",
+            "display_name": f"演示角色 {explicit_role}",
+            "role": explicit_role,
+            "tenant_id": explicit_tenant or "all",
+            "is_demo": True,
+            "auth_type": "header_rbac",
+        }
+
+    if cookie_tok:
+        claims = verify_jwt_token(cookie_tok)
+        if claims:
+            return {
+                "valid": True,
+                "sub": claims.get("sub", "agent-wang"),
+                "display_name": claims.get("display_name", "王工 · 客服产研总监"),
+                "role": claims.get("role", "L4"),
+                "tenant_id": explicit_tenant or claims.get("tenant_id", "all"),
+                "is_demo": bool(claims.get("is_demo", True)),
+                "auth_type": "cookie_jwt",
+            }
+
     return {
         "valid": True,
-        "sub": f"session-{role.lower()}",
-        "role": role,
-        "tenant_id": tenant_id,
-        "auth_type": "header_rbac" if explicit_role else "demo_l4_session",
+        "sub": "demo-api",
+        "display_name": "王工 · 客服产研总监",
+        "role": "L4",
+        "tenant_id": explicit_tenant or "all",
+        "is_demo": True,
+        "auth_type": "demo_l4_session",
     }
 
 

@@ -1,18 +1,156 @@
 import base64
+import contextvars
+import hashlib
 import os
 import time
 import uuid
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from .database import get_setting
+from .database import get_conn, get_setting, now_iso, set_setting
 from .policy_studio import get_active_policies
 from .resilience import CB_BACKUP_LLM, CB_PRIMARY_LLM, PIIGuard, record_span
 
 _EMBED_CACHE: "OrderedDict[str, List[float]]" = OrderedDict()
 _EMBED_CACHE_MAX = 256
+
+# 4-Layer Demo Cost Shield State (Persistent PG Cache + Daily Budget Cap + Per-IP Quota + Zero-Cost Mode)
+_LLM_MEM_CACHE: "OrderedDict[str, str]" = OrderedDict()
+_LLM_MEM_CACHE_MAX = 512
+_CURRENT_CLIENT_IP: contextvars.ContextVar[str] = contextvars.ContextVar("client_ip", default="internal")
+_IP_HOUR_HITS: Dict[str, List[float]] = defaultdict(list)
+_TODAY_STATS: Dict[str, Any] = {"date": "", "live_calls": 0, "cache_hits": 0, "shield_blocks": 0}
+
+
+def set_request_client_ip(ip: str) -> None:
+    _CURRENT_CLIENT_IP.set((ip or "internal").strip())
+
+
+def _ensure_today_bucket() -> None:
+    today = datetime.now().strftime("%Y-%m-%d")
+    if _TODAY_STATS["date"] != today:
+        _TODAY_STATS["date"] = today
+        _TODAY_STATS["live_calls"] = int(get_setting(f"llm_live_calls_{today}", "0") or 0)
+        _TODAY_STATS["cache_hits"] = int(get_setting(f"llm_cache_hits_{today}", "0") or 0)
+        _TODAY_STATS["shield_blocks"] = 0
+
+
+def _bump_today(field: str) -> None:
+    _ensure_today_bucket()
+    _TODAY_STATS[field] = int(_TODAY_STATS.get(field, 0)) + 1
+    if field in ("live_calls", "cache_hits"):
+        today = _TODAY_STATS["date"]
+        try:
+            set_setting(f"llm_{field}_{today}", str(_TODAY_STATS[field]))
+        except Exception:
+            pass
+
+
+def _ip_within_hourly_limit(ip: str, limit: int = 30) -> bool:
+    if ip in ("internal", "127.0.0.1", "localhost", "::1"):
+        return True
+    now_t = time.time()
+    recent = [t for t in _IP_HOUR_HITS[ip] if now_t - t < 3600.0]
+    _IP_HOUR_HITS[ip] = recent
+    return len(recent) < limit
+
+
+def _record_ip_live_call(ip: str) -> None:
+    if ip not in ("internal", "127.0.0.1", "localhost", "::1"):
+        _IP_HOUR_HITS[ip].append(time.time())
+
+
+def _cache_lookup(cache_key: str) -> Optional[str]:
+    if cache_key in _LLM_MEM_CACHE:
+        _LLM_MEM_CACHE.move_to_end(cache_key)
+        try:
+            with get_conn() as conn:
+                conn.execute(
+                    "UPDATE llm_response_cache SET hit_count = hit_count + 1, last_hit_at = ? WHERE cache_key = ?",
+                    (now_iso(), cache_key),
+                )
+        except Exception:
+            pass
+        return _LLM_MEM_CACHE[cache_key]
+    try:
+        with get_conn() as conn:
+            row = conn.execute("SELECT response_text FROM llm_response_cache WHERE cache_key = ?", (cache_key,)).fetchone()
+            if row:
+                txt = row["response_text"]
+                conn.execute(
+                    "UPDATE llm_response_cache SET hit_count = hit_count + 1, last_hit_at = ? WHERE cache_key = ?",
+                    (now_iso(), cache_key),
+                )
+                _LLM_MEM_CACHE[cache_key] = txt
+                if len(_LLM_MEM_CACHE) > _LLM_MEM_CACHE_MAX:
+                    _LLM_MEM_CACHE.popitem(last=False)
+                return txt
+    except Exception:
+        pass
+    return None
+
+
+def _cache_store(cache_key: str, model_name: str, route_tag: str, response_text: str) -> None:
+    if not response_text:
+        return
+    _LLM_MEM_CACHE[cache_key] = response_text
+    if len(_LLM_MEM_CACHE) > _LLM_MEM_CACHE_MAX:
+        _LLM_MEM_CACHE.popitem(last=False)
+    ts = now_iso()
+    try:
+        with get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO llm_response_cache(cache_key, model_name, route_tag, response_text, hit_count, created_at, last_hit_at)
+                VALUES (?, ?, ?, ?, 0, ?, ?)
+                ON CONFLICT(cache_key) DO UPDATE SET response_text=excluded.response_text, last_hit_at=excluded.last_hit_at
+                """,
+                (cache_key, model_name, route_tag, response_text, ts, ts),
+            )
+    except Exception:
+        pass
+
+
+def get_cost_shield_status() -> Dict[str, Any]:
+    _ensure_today_bucket()
+    zero_mode = get_setting("demo_zero_cost_mode", "0") == "1"
+    daily_cap = max(10, int(get_setting("demo_daily_llm_cap", "300") or 300))
+    ip_hourly_cap = max(5, int(get_setting("demo_ip_hourly_cap", "30") or 30))
+    cache_entries = 0
+    total_db_hits = 0
+    try:
+        with get_conn() as conn:
+            row = conn.execute("SELECT COUNT(*) AS c, COALESCE(SUM(hit_count), 0) AS h FROM llm_response_cache").fetchone()
+            cache_entries = int(row["c"] or 0)
+            total_db_hits = int(row["h"] or 0)
+    except Exception:
+        pass
+    live_today = int(_TODAY_STATS["live_calls"])
+    cache_hits_today = int(_TODAY_STATS["cache_hits"])
+    return {
+        "date": _TODAY_STATS["date"],
+        "zero_cost_mode": zero_mode,
+        "daily_cap": daily_cap,
+        "ip_hourly_cap": ip_hourly_cap,
+        "today_live_calls": live_today,
+        "today_remaining_calls": max(0, daily_cap - live_today),
+        "today_cache_hits": cache_hits_today,
+        "today_shield_blocks": int(_TODAY_STATS["shield_blocks"]),
+        "total_cached_entries": cache_entries,
+        "total_cumulative_cache_hits": total_db_hits,
+        "estimated_today_cny": round(live_today * 0.0024, 4),
+        "estimated_saved_cny": round((cache_hits_today + total_db_hits) * 0.0024, 4),
+    }
+
+
+def update_cost_shield_config(zero_cost_mode: bool, daily_cap: int = 300, ip_hourly_cap: int = 30) -> Dict[str, Any]:
+    set_setting("demo_zero_cost_mode", "1" if zero_cost_mode else "0")
+    set_setting("demo_daily_llm_cap", str(max(10, min(5000, int(daily_cap)))))
+    set_setting("demo_ip_hourly_cap", str(max(5, min(500, int(ip_hourly_cap)))))
+    return get_cost_shield_status()
 
 
 def resolve_llm_config() -> Dict[str, str]:
@@ -173,6 +311,45 @@ async def chat_completion(
     pii_total = sum(pii_counts.values())
 
     primary = resolve_llm_config()
+    fault_injected = CB_PRIMARY_LLM.is_fault_injected() or CB_BACKUP_LLM.is_fault_injected()
+    cache_key = hashlib.sha256(f"{primary['model']}|{system_prompt}|{masked_prompt}".encode("utf-8")).hexdigest()
+
+    # LAYER 1 COST SHIELD: Persistent PG + Memory Response Cache (0 CNY, <2ms on repeat demos/evals!)
+    if not fault_injected:
+        cached_txt = _cache_lookup(cache_key)
+        if cached_txt is not None:
+            _bump_today("cache_hits")
+            restored_c = PIIGuard.restore(cached_txt, pii_vault, keep_masked_display=True)
+            record_span(
+                req_id, trace_route, f"llm-cache ({primary['model']} · ¥0)", "CACHE_HIT", 1.8,
+                pii_masked=pii_total, degraded=False,
+                detail="命中 PostgreSQL 语义响应缓存（0 Token · ¥0 费用 · 极速复用）",
+            )
+            return restored_c, 1.8, f"llm-cache ({primary['model']} · ¥0)"
+
+    # LAYER 2 COST SHIELD: Zero-Cost Demo Mode / Daily Budget Cap / Per-IP Hourly Quota
+    if not fault_injected:
+        _ensure_today_bucket()
+        zero_mode = get_setting("demo_zero_cost_mode", "0") == "1"
+        daily_cap = max(10, int(get_setting("demo_daily_llm_cap", "300") or 300))
+        ip_cap = max(5, int(get_setting("demo_ip_hourly_cap", "30") or 30))
+        cur_ip = _CURRENT_CLIENT_IP.get()
+        shield_reason = ""
+        if zero_mode:
+            shield_reason = "已开启「零费用纯缓存演示模式」"
+        elif _TODAY_STATS["live_calls"] >= daily_cap:
+            shield_reason = f"今日真实大模型调用已达预算上限 ({daily_cap} 次/天)"
+        elif not _ip_within_hourly_limit(cur_ip, ip_cap):
+            shield_reason = f"单访客 IP 触发小时频控 ({ip_cap} 次/时)"
+        if shield_reason:
+            _bump_today("shield_blocks")
+            record_span(
+                req_id, trace_route, "cost-shield-deterministic (¥0)", "COST_SHIELD", 2.4,
+                pii_masked=pii_total, degraded=False,
+                detail=f"{shield_reason} -> 无缝切换本地确定性结构化引擎（0 报错 · ¥0 费用）",
+            )
+            return None, 2.4, "cost-shield-deterministic (¥0)"
+
     primary_err = ""
     if primary["api_key"]:
         ok_p, reason_p = CB_PRIMARY_LLM.allow_request()
@@ -180,10 +357,14 @@ async def chat_completion(
             try:
                 text, ms, eng = await _call_single_llm(primary, system_prompt, masked_prompt, temperature, timeout_sec)
                 CB_PRIMARY_LLM.record_success()
+                _bump_today("live_calls")
+                _record_ip_live_call(_CURRENT_CLIENT_IP.get())
+                if not fault_injected and text:
+                    _cache_store(cache_key, primary["model"], trace_route, text)
                 restored = PIIGuard.restore(text or "", pii_vault, keep_masked_display=True)
                 record_span(
                     req_id, trace_route, eng, "OK", ms, pii_masked=pii_total, degraded=False,
-                    detail=f"主通道直出成功{f' · 云端出境脱敏 {pii_total} 项隐私' if pii_total else ''}",
+                    detail=f"主通道直出成功并写入缓存{f' · 云端出境脱敏 {pii_total} 项隐私' if pii_total else ''}",
                 )
                 return restored, ms, eng
             except Exception as exc1:

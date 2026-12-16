@@ -24,7 +24,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -58,7 +58,14 @@ from .graph_rag import (
     search_kb_chunks,
 )
 from .knowledge_corpus import run_incremental_hash_sync, seed_enterprise_corpus_if_needed
-from .llm_client import chat_completion, resolve_llm_config, test_llm_connection
+from .llm_client import (
+    chat_completion,
+    get_cost_shield_status,
+    resolve_llm_config,
+    set_request_client_ip,
+    test_llm_connection,
+    update_cost_shield_config,
+)
 from .load_tester import get_process_memory_mb, run_concurrency_load_test
 from .memory_manager import load_conversation_memory
 from .multi_agent import get_recent_agent_traces, get_token_cost_summary
@@ -108,6 +115,7 @@ from .roi_analytics import compute_roi_dashboard
 from .tenant_governance import create_tenant, get_governance_overview, seed_tenants, update_deploy_mode
 from .translator import LANG_LABELS, detect_language, translate_text
 from .security_middleware import (
+    DEMO_ROLE_PROFILES,
     append_chained_audit_log,
     backfill_tenant_ids,
     enforce_rbac_guard,
@@ -115,6 +123,7 @@ from .security_middleware import (
     issue_jwt_token,
     resolve_request_security_context,
     verify_audit_hash_chain,
+    verify_jwt_token,
 )
 from .audio_qa import SIP_GATEWAY_SPEC, build_qa_audio_timeline, synthesize_dual_track_wav
 from .webhook_connector import (
@@ -160,6 +169,8 @@ app.add_middleware(
 @app.middleware("http")
 async def request_trace_middleware(request: Request, call_next):
     req_id = request.headers.get("X-Request-ID") or f"req-{uuid.uuid4().hex[:8]}"
+    xff = (request.headers.get("X-Forwarded-For") or request.headers.get("X-Real-IP") or "").split(",")[0].strip()
+    set_request_client_ip(xff or (request.client.host if request.client else "internal"))
     t0 = time.perf_counter()
     try:
         response = await call_next(request)
@@ -279,7 +290,11 @@ app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 
 
 @app.get("/", response_class=HTMLResponse)
-def serve_workspace():
+def serve_workspace(request: Request):
+    tok = (request.cookies.get("fde_session") or "").strip()
+    authed = bool(verify_jwt_token(tok) or _verify_token(tok))
+    if not authed:
+        return RedirectResponse(url="login", status_code=302)
     return FileResponse(str(WEB_DIR / "index.html"))
 
 
@@ -359,6 +374,32 @@ class PresenceReq(BaseModel):
     presence: str  # online | busy | away
 
 
+class DemoLoginReq(BaseModel):
+    role: str = "L4"
+
+
+@app.post("/api/auth/demo-login")
+def auth_demo_login(req: DemoLoginReq, response: Response):
+    role_key = req.role.strip().upper()
+    if role_key not in DEMO_ROLE_PROFILES:
+        role_key = "L4"
+    prof = dict(DEMO_ROLE_PROFILES[role_key])
+    jwt_tok = issue_jwt_token(
+        sub=prof["id"],
+        role=prof["role"],
+        tenant_id=prof["tenant_id"],
+        is_demo=True,
+        display_name=prof["display_name"],
+    )
+    response.set_cookie("fde_session", jwt_tok, httponly=True, samesite="lax", max_age=86400 * 7)
+    append_chained_audit_log(
+        prof["display_name"], prof["role"], "DEMO_ROLE_LOGIN", f"role={role_key}",
+        "200_SIGNED_JWT", f"一键演示身份登录成功（签发 HS256 JWT Cookie，租户={prof['tenant_id']}）",
+        prof["tenant_id"],
+    )
+    return {"ok": True, "agent": prof, "is_demo": True}
+
+
 @app.post("/api/auth/login")
 def auth_login(req: LoginReq, response: Response):
     with get_conn() as conn:
@@ -367,10 +408,16 @@ def auth_login(req: LoginReq, response: Response):
         )
     if not agent or agent["password_hash"] != hash_password(req.password):
         raise HTTPException(status_code=401, detail="账号或密码错误")
-    token = _sign_token(agent["id"])
-    response.set_cookie("fde_session", token, httponly=True, samesite="lax", max_age=86400 * 7)
+    jwt_tok = issue_jwt_token(
+        sub=agent["id"],
+        role=agent.get("role", "L4"),
+        tenant_id="all",
+        is_demo=False,
+        display_name=agent["display_name"],
+    )
+    response.set_cookie("fde_session", jwt_tok, httponly=True, samesite="lax", max_age=86400 * 7)
     agent.pop("password_hash", None)
-    return {"ok": True, "agent": agent}
+    return {"ok": True, "agent": agent, "is_demo": False}
 
 
 @app.post("/api/auth/logout")
@@ -380,7 +427,16 @@ def auth_logout(response: Response):
 
 
 @app.get("/api/auth/me")
-def auth_me(fde_session: Optional[str] = Cookie(default=None)):
+def auth_me(request: Request, fde_session: Optional[str] = Cookie(default=None)):
+    claims = verify_jwt_token(fde_session or "")
+    if claims:
+        role_k = claims.get("role", "L4")
+        prof = dict(DEMO_ROLE_PROFILES.get(role_k, DEMO_ROLE_PROFILES["L4"]))
+        prof["display_name"] = claims.get("display_name") or prof["display_name"]
+        prof["role"] = role_k
+        prof["is_demo"] = bool(claims.get("is_demo", True))
+        return {"authenticated": True, "require_auth": True, "agent": prof, "is_demo": prof["is_demo"]}
+
     aid = _verify_token(fde_session)
     with get_conn() as conn:
         if aid:
@@ -391,8 +447,9 @@ def auth_me(fde_session: Optional[str] = Cookie(default=None)):
         agent.pop("password_hash", None)
     return {
         "authenticated": bool(aid),
-        "require_auth": get_setting("require_auth", "false") == "true",
+        "require_auth": True,
         "agent": agent,
+        "is_demo": False,
     }
 
 
@@ -1214,8 +1271,14 @@ async def update_kb_doc(doc_id: str, req: UpdateDocReq):
 
 
 @app.delete("/api/kb/docs/{doc_id}")
-def delete_kb_doc(doc_id: str):
+def delete_kb_doc(doc_id: str, request: Request):
+    sec = enforce_rbac_guard(request, min_role="L4")
+    if sec.get("is_demo") and not doc_id.startswith("doc-"):
+        raise HTTPException(status_code=403, detail="公网演示沙盒保护：禁止删除系统内置基准文档（您可自由上传并删除测试文档）。")
     with get_conn() as conn:
+        row = conn.execute("SELECT doc_code FROM kb_documents WHERE id = ?", (doc_id,)).fetchone()
+        if sec.get("is_demo") and row and not (row["doc_code"] or "").startswith("DOC-USR-"):
+            raise HTTPException(status_code=403, detail="公网演示沙盒保护：内置核心基准文档受写保护，防止误删影响演示。")
         conn.execute("DELETE FROM kb_documents WHERE id = ?", (doc_id,))
     return {"ok": True}
 
@@ -1843,13 +1906,41 @@ def read_settings():
 
 
 @app.post("/api/settings")
-def save_settings(req: SettingsUpdateReq):
+def save_settings(request: Request, req: SettingsUpdateReq):
+    sec = enforce_rbac_guard(request, min_role="L4")
     data = req.model_dump(exclude_none=True)
     for k, v in data.items():
-        if k == "llm_api_key" and v == "":
+        if k == "llm_api_key" and (v == "" or sec.get("is_demo")):
+            # Anti-vandalism shield: demo sessions cannot overwrite the live production API key
+            continue
+        if sec.get("is_demo") and k in ("llm_provider", "llm_base_url", "llm_model"):
             continue
         set_setting(k, str(v))
     return read_settings()
+
+
+class CostShieldReq(BaseModel):
+    zero_cost_mode: bool = False
+    daily_cap: int = 300
+    ip_hourly_cap: int = 30
+
+
+@app.get("/api/cost-shield/status")
+def api_cost_shield_status():
+    return get_cost_shield_status()
+
+
+@app.post("/api/cost-shield/config")
+def api_cost_shield_config(request: Request, req: CostShieldReq):
+    sec = enforce_rbac_guard(request, min_role="L4")
+    st = update_cost_shield_config(req.zero_cost_mode, req.daily_cap, req.ip_hourly_cap)
+    append_chained_audit_log(
+        sec.get("display_name", "L4管理员"), sec["role"], "COST_SHIELD_UPDATE",
+        f"zero_mode={req.zero_cost_mode},cap={req.daily_cap}", "200_APPLIED",
+        f"更新演示成本防火墙：零费用模式={'开启' if req.zero_cost_mode else '关闭'}，日上限={req.daily_cap}次，单IP={req.ip_hourly_cap}次/时",
+        sec["tenant_id"],
+    )
+    return st
 
 
 @app.post("/api/settings/test-llm")

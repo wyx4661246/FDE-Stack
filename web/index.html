@@ -52,19 +52,19 @@
 
       <!-- Agent Online Presence Switcher -->
       <div class="presence-wrap">
-        <button class="agent-pill-avatar" id="btn-presence" title="切换坐席在线状态">
-          王<span class="presence-dot" id="presence-dot"></span>
+        <button class="agent-pill-avatar" id="btn-presence" title="当前登录身份与切换角色">
+          <span id="me-avatar-txt">王</span><span class="presence-dot" id="presence-dot"></span>
         </button>
         <div class="presence-popover" id="presence-pop">
           <div style="padding:6px 10px 8px;border-bottom:1px solid var(--border);margin-bottom:4px;">
-            <div style="font-weight:700;font-size:12.5px;">王工 · 高级客服主管</div>
-            <div style="font-size:11px;color:var(--ink-3);">L4 管理员 · WebSocket 实时在线</div>
+            <div style="font-weight:700;font-size:12.5px;" id="me-display-name">王工 · 客服产研总监</div>
+            <div style="font-size:11px;color:var(--ink-3);" id="me-role-sub">L4 全权限管理 · HS256 JWT 在线</div>
           </div>
           <button class="pop-item" data-set-presence="online"><span style="width:8px;height:8px;border-radius:99px;background:var(--emerald);"></span>在线接单 (Online)</button>
           <button class="pop-item" data-set-presence="busy"><span style="width:8px;height:8px;border-radius:99px;background:var(--rose);"></span>忙碌暂不分配 (Busy)</button>
           <button class="pop-item" data-set-presence="away"><span style="width:8px;height:8px;border-radius:99px;background:#eab308;"></span>小休离开 (Away)</button>
           <div style="border-top:1px solid var(--border);margin-top:4px;padding-top:4px;">
-            <a href="./login" class="pop-item" style="text-decoration:none;color:var(--ink-2);">切换坐席登录页</a>
+            <button class="pop-item" id="btn-logout-switch" style="color:#be123c;font-weight:700;">⇄ 切换角色 / 退出登录</button>
           </div>
         </div>
       </div>
@@ -1313,8 +1313,27 @@
             </div>
           </div>
 
-          <!-- SUB-TAB 3: LLM ROUTER, CANNED MACROS & EMBED SCRIPT -->
+          <!-- SUB-TAB 3: LLM ROUTER, COST SHIELD, CANNED MACROS & EMBED SCRIPT -->
           <div id="set-pane-llm" style="display:none;">
+          <div class="box" style="border-color:#a7f3d0;background:linear-gradient(180deg,#f0fdf4 0%,#ffffff 100%);margin-bottom:14px;">
+            <div class="box-head">
+              <div>
+                <div class="box-title" style="color:#047857;">💰 公网演示成本防火墙（PostgreSQL 响应缓存 + 每日预算硬顶 + 零费用模式）</div>
+                <div style="font-size:11.5px;color:#475569;margin-top:2px;">重复点击 18 轮演示、8 轮异常与 Evals 全部 2ms 命中持久化缓存（¥0 费用）；超预算或开启零费用模式后无缝降级至内置结构化引擎，绝不报错、绝不烧钱。</div>
+              </div>
+              <span class="pill pill-emerald mono" id="cs-status-pill">成本护栏运行中</span>
+            </div>
+            <div class="kpi-grid" id="cs-kpis" style="margin-bottom:12px;"></div>
+            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#ffffff;border:1px solid #d1fae5;border-radius:10px;padding:10px 12px;">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:#0f172a;cursor:pointer;">
+                <input type="checkbox" id="cs-zero-mode" />
+                <span>开启「零费用纯缓存演示模式」（视频发布高峰推荐：大模型 0 支出）</span>
+              </label>
+              <label style="font-size:12px;color:#475569;font-weight:600;">每日真模型上限 <input class="f-input mono" type="number" id="cs-daily-cap" value="300" style="width:76px;height:28px;display:inline-block;" /> 次</label>
+              <label style="font-size:12px;color:#475569;font-weight:600;">单 IP 小时限额 <input class="f-input mono" type="number" id="cs-ip-cap" value="30" style="width:66px;height:28px;display:inline-block;" /> 次</label>
+              <button class="btn btn-primary btn-xs" id="btn-save-cost-shield">✓ 保存成本策略</button>
+            </div>
+          </div>
           <div class="split-2">
             <div class="box">
               <div class="box-head"><div class="box-title">大模型推理通道配置</div><span class="pill pill-cobalt" id="set-key-pill">确定性引擎就绪</span></div>

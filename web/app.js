@@ -3736,13 +3736,17 @@ function bindV7FullStackEvents() {
   $$("[data-gov-mode]").forEach((card) =>
     card.addEventListener("click", async () => {
       const m = card.dataset.govMode;
-      const d = await api("/api/governance/mode", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: m, llm_endpoint: $("#gov-priv-endpoint")?.value || "", zero_egress: true }),
-      });
-      renderGovernanceOverview(d);
-      toast(`已切换至 ${m === "private_onprem" ? "私有化内网零出境模式" : "SaaS 多租户隔离模式"}`);
+      try {
+        const d = await api("/api/governance/mode", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: m, llm_endpoint: $("#gov-priv-endpoint")?.value || "", zero_egress: true }),
+        });
+        renderGovernanceOverview(d);
+        toast(`已切换至 ${m === "private_onprem" ? "私有化内网零出境模式" : "SaaS 多租户隔离模式"}`);
+      } catch (err) {
+        toast("RBAC 权限拦截：" + err.message);
+      }
     })
   );
   if ($("#btn-gov-save-priv")) {
@@ -4300,9 +4304,39 @@ function bindV8EnterpriseEvents() {
       $("#set-pane-llm").style.display = t === "llm" ? "block" : "none";
       if (t === "gov") loadGovernanceOverview();
       if (t === "webhooks") loadWebhooksOverview();
-      if (t === "llm") loadSettings();
+      if (t === "llm") {
+        loadSettings();
+        loadCostShieldStatus();
+      }
     })
   );
+
+  if ($("#btn-save-cost-shield")) {
+    $("#btn-save-cost-shield").addEventListener("click", async () => {
+      try {
+        const st = await api("/api/cost-shield/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            zero_cost_mode: Boolean($("#cs-zero-mode").checked),
+            daily_cap: Number($("#cs-daily-cap").value || 300),
+            ip_hourly_cap: Number($("#cs-ip-cap").value || 30),
+          }),
+        });
+        renderCostShieldStatus(st);
+        toast(st.zero_cost_mode ? "已开启零费用演示模式（大模型 0 支出）" : `成本护栏已更新：每日上限 ${st.daily_cap} 次`);
+      } catch (err) {
+        toast("权限不足或保存失败：" + err.message);
+      }
+    });
+  }
+
+  if ($("#btn-logout-switch")) {
+    $("#btn-logout-switch").addEventListener("click", async () => {
+      await fetch("/api/auth/logout", { method: "POST" });
+      location.href = "./login";
+    });
+  }
 
   if ($("#btn-test-rbac-403")) {
     $("#btn-test-rbac-403").addEventListener("click", async () => {
@@ -4396,8 +4430,45 @@ setInterval(() => {
   }
 }, 1000);
 
+async function loadCurrentUserIdentity() {
+  try {
+    const me = await api("/api/auth/me");
+    const ag = me.agent || {};
+    if ($("#me-avatar-txt")) $("#me-avatar-txt").textContent = ag.avatar_text || "王";
+    if ($("#btn-presence") && ag.avatar_color) $("#btn-presence").style.background = ag.avatar_color;
+    if ($("#me-display-name")) $("#me-display-name").textContent = ag.display_name || "王工 · 客服产研总监";
+    if ($("#me-role-sub")) $("#me-role-sub").textContent = `${ag.role || "L4"} · ${ag.title || "HS256 JWT 在线"}`;
+  } catch {}
+}
+
+async function loadCostShieldStatus() {
+  try {
+    const st = await api("/api/cost-shield/status");
+    renderCostShieldStatus(st);
+  } catch {}
+}
+
+function renderCostShieldStatus(st) {
+  if (!st || !$("#cs-kpis")) return;
+  if ($("#cs-status-pill")) {
+    $("#cs-status-pill").textContent = st.zero_cost_mode
+      ? "🛡️ 零费用省钱模式已开启（¥0）"
+      : `今日已用 ${st.today_live_calls} / ${st.daily_cap} 次 · 约 ¥${st.estimated_today_cny}`;
+  }
+  if ($("#cs-zero-mode")) $("#cs-zero-mode").checked = Boolean(st.zero_cost_mode);
+  if ($("#cs-daily-cap")) $("#cs-daily-cap").value = st.daily_cap || 300;
+  if ($("#cs-ip-cap")) $("#cs-ip-cap").value = st.ip_hourly_cap || 30;
+  $("#cs-kpis").innerHTML = `
+    <div class="kpi"><div class="kpi-l">今日持久化缓存命中 (¥0)</div><div class="kpi-v mono" style="color:#047857;">${st.today_cache_hits}</div><div class="kpi-s">全库已缓存 ${st.total_cached_entries} 条高质回答</div></div>
+    <div class="kpi"><div class="kpi-l">今日真实模型调用 / 上限</div><div class="kpi-v mono" style="color:var(--cobalt);">${st.today_live_calls} / ${st.daily_cap}</div><div class="kpi-s">今日剩余额度 ${st.today_remaining_calls} 次</div></div>
+    <div class="kpi"><div class="kpi-l">今日预估 Token 支出</div><div class="kpi-v mono">¥${st.estimated_today_cny}</div><div class="kpi-s">累计缓存已省 ¥${st.estimated_saved_cny}</div></div>
+    <div class="kpi"><div class="kpi-l">单 IP 防刷频控</div><div class="kpi-v mono">${st.ip_hourly_cap} 次/时</div><div class="kpi-s">护栏拦截降级 ${st.today_shield_blocks} 次（0报错）</div></div>
+  `;
+}
+
 async function boot() {
   bindEvents();
+  await loadCurrentUserIdentity();
   await loadCanned();
   await loadConversations(false);
   connectAgentWS();
